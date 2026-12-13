@@ -77,11 +77,35 @@ console.log('\n[A] Solo fallback (WebSocket throws)');
   ok(sandbox.MP.connected === false && sandbox.MP.live === false, 'MP stays solo when the socket cannot open');
   els.get('playBtn').click();
   ok(sandbox.state === 'playing', 'DIVE IN starts the game');
+  ok(sandbox.player.skin.body === '#9146FF' && sandbox.player.skin.belly === '#ffd94d' && sandbox.player.skin.sensi === true, 'player wears the signature purple-gold sensi skin');
   ok(sandbox.world.snakes.length === 8, 'solo world has player + 7 local AI (' + sandbox.world.snakes.length + ')');
+  const JERSEY_NAMES = ['TRAMCAR', 'BOARDWALK BOB', 'CAPE MAY RAY', 'WILDWOOD WILLY', 'SALTWATER SAM', 'FUNNEL CAKE', 'CURLY FRY', 'THE WATCHER', 'TAFFY', 'PIER PRESSURE', 'SHORE THING'];
+  ok(sandbox.world.snakes.some((s) => s.name === 'TRAMCAR') && sandbox.world.snakes.every((s) => s.isPlayer || JERSEY_NAMES.indexOf(s.name) !== -1), 'solo rivals carry Jersey Shore names');
   ok(sandbox.world.orbs.length >= 300, 'solo orb field topped up (' + sandbox.world.orbs.length + ')');
   drive(300);
   ok(sandbox.state === 'playing' && !sandbox.player.dead, 'player alive after ~5s of solo play');
   ok(els.get('hudMp').textContent.indexOf('Solo') !== -1, 'HUD shows Solo status ("' + els.get('hudMp').textContent + '")');
+  /* The Jersey Devil: descend to the Abyss, stir it, fell it.
+     Restart first if the unattended run already ended, and clear the
+     reef to just the player — the mechanic is tested in isolation,
+     because a Devil that edge-spawns into a crowded reef can die on
+     someone's body the same frame it arrives. */
+  if (sandbox.state === 'over') els.get('againBtn').click();
+  while (sandbox.zoneIdx < 2) sandbox.advanceZone();
+  ok(sandbox.zoneIdx === 2, 'descended to the Abyss (zone 3)');
+  sandbox.world.snakes = [sandbox.player];
+  sandbox.devilT = 0.01;
+  /* NB: this pass's drive() restarts its clock at t=1000 per call, so a
+     plain drive(30) here would open with a ~-5s dt frame that pushes
+     devilT back up. Driving from a forward clock keeps dt sane. */
+  drive(30, 100000);
+  const devil = sandbox.world.snakes.find((s) => s.devil);
+  ok(!!devil && devil.skin.name.indexOf('Jersey Devil') !== -1, 'the Jersey Devil stirs in the Abyss');
+  ok(devil && devil.len >= 1000, 'Devil is oversized (' + (devil ? Math.round(devil.len) : 0) + 'u)');
+  const orbsBeforeDevilDeath = sandbox.world.orbs.length;
+  sandbox.killSnake(devil, sandbox.player);
+  ok(sandbox.world.orbs.length > orbsBeforeDevilDeath, 'felling the Devil drops a feast (' + orbsBeforeDevilDeath + ' → ' + sandbox.world.orbs.length + ' orbs)');
+  ok(sandbox.respawnQueue.every((q) => q.skinIdx >= 0), 'Devil does not join the normal respawn queue');
 }
 
 /* ================= B) LIVE via real Arena ================= */
@@ -113,6 +137,7 @@ console.log('\n[B] LIVE mode against the real Arena core');
   ok(!!ws, 'client opened a WebSocket to the ?server= override URL');
   ws.readyState = 1; ws.onopen();
   ok(sandbox.MP.connected === true, 'welcome received → MP connected');
+  ok(arena.snakes.get(ws.arenaId).skin === 'sensi', 'server stored the sensi skin from hello');
   ok(sandbox.MP.name === 'RichTest', 'player name comes from sensicode99_username');
   ok(arena.snakes.get(ws.arenaId).name === 'RichTest', 'server roster carries the claimed name');
   els.get('playBtn').click();
@@ -126,6 +151,10 @@ console.log('\n[B] LIVE mode against the real Arena core');
   for (let i = 0; i < 24; i++) { nowMs += 100; arena.tick(nowMs); t = drive(10, t); }
   const remoteCount = Object.keys(sandbox.MP.remotes).length;
   ok(remoteCount >= 5, 'server bots arrived as remotes (' + remoteCount + ')');
+  const JERSEY = ['TRAMCAR', 'BOARDWALK BOB', 'CAPE MAY RAY', 'WILDWOOD WILLY', 'SALTWATER SAM', 'FUNNEL CAKE', 'CURLY FRY', 'THE WATCHER', 'TAFFY', 'PIER PRESSURE', 'SHORE THING'];
+  ok(Object.values(sandbox.MP.remotes).some((r) => JERSEY.indexOf(r.skin.name) !== -1), 'live rivals carry Jersey Shore names');
+  const devilRemote = Object.values(sandbox.MP.remotes).find((r) => r.skin.devil);
+  ok(!!devilRemote && devilRemote.skin.body === '#a51226' && devilRemote.skin.name.indexOf('Jersey Devil') !== -1, 'the Jersey Devil swims the live reef as a dark-red remote');
   const aRemote = sandbox.MP.remotes[Object.keys(sandbox.MP.remotes)[0]];
   ok(aRemote && aRemote.points.length > 3, 'remote has an interpolated body trail (' + (aRemote ? aRemote.points.length : 0) + ' pts)');
   ok(arena.snakes.get(ws.arenaId).pts.length > 0, 'our state (with body trail) is streaming to the server');

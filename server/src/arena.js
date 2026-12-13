@@ -40,7 +40,11 @@ const MAX_BURST_ORBS = 80;
 const BOT_TICK_POP_PER_TICK = 1;
 
 const BOT_SKINS = [1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4];
-const BOT_NAMES = ['CORAL', 'VOLT', 'ORCHID', 'LAGOON', 'PEACH', 'MINTY', 'BUBBLEGUM', 'KELP', 'TIDEPOOL', 'BRINE', 'URCHIN'];
+/* The local roster: Jersey Shore / boardwalk rivals (same names the
+   solo client uses). The Devil is a separate, special roster entry. */
+const BOT_NAMES = ['TRAMCAR', 'BOARDWALK BOB', 'CAPE MAY RAY', 'WILDWOOD WILLY', 'SALTWATER SAM', 'FUNNEL CAKE', 'CURLY FRY', 'THE WATCHER', 'TAFFY', 'PIER PRESSURE', 'SHORE THING'];
+const DEVIL_NAME = '👹 Jersey Devil';
+const DEVIL_LEN = START_LEN * 5;   /* the biggest thing in the reef */
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function dist2(ax, ay, bx, by) { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
@@ -63,7 +67,8 @@ class Arena {
     this.lastBotSpawnAt = 0;
     this.now = 0;              /* ms, advanced by tick() / message stamps */
     for (let i = 0; i < ORB_TARGET; i++) this.spawnOrb();
-    for (let i = 0; i < TARGET_POP; i++) this.spawnBot();
+    for (let i = 0; i < TARGET_POP - 1; i++) this.spawnBot();
+    this.spawnBot({ devil: true });   /* the reef always has its Devil */
   }
 
   /* ---------------- orbs ---------------- */
@@ -138,7 +143,13 @@ class Arena {
   }
 
   /* ---------------- bots ---------------- */
-  spawnBot() {
+  devilAlive() {
+    for (const s of this.snakes.values()) if (s.bot && s.devil) return true;
+    return false;
+  }
+
+  spawnBot(opts) {
+    const devil = !!(opts && opts.devil);
     const seq = this.botSeq++;
     const id = 'bot' + seq;
     const m = 260;
@@ -146,27 +157,32 @@ class Arena {
     const x = atEdge ? (Math.random() < 0.5 ? m : WORLD - m) : m + Math.random() * (WORLD - 2 * m);
     const y = m + Math.random() * (WORLD - 2 * m);
     const angle = Math.atan2(WORLD / 2 - y, WORLD / 2 - x) + (Math.random() - 0.5);
-    const len = START_LEN * (0.8 + Math.random() * 1.7);
+    const len = devil ? DEVIL_LEN : START_LEN * (0.8 + Math.random() * 1.7);
     const pts = [];
     for (let d = 0; d <= len; d += 8) pts.push([Math.round(x - Math.cos(angle) * d), Math.round(y - Math.sin(angle) * d)]);
     this.snakes.set(id, {
-      id, bot: true, name: BOT_NAMES[seq % BOT_NAMES.length], skin: BOT_SKINS[seq % BOT_SKINS.length],
+      id, bot: true, devil, name: devil ? DEVIL_NAME : BOT_NAMES[seq % BOT_NAMES.length],
+      skin: devil ? 'devil' : BOT_SKINS[seq % BOT_SKINS.length],
       alive: true, x, y, angle, targetAngle: angle, len, targetLen: len,
-      score: Math.floor(len / 8), zone: 0, boost: false, pts,
+      score: Math.floor(len / 8), zone: devil ? 2 : 0, boost: false, pts,
       eaten: 0, thinkT: Math.random() * 0.15, food: null, lastFoodD: 0,
-      aggression: 0.25 + Math.random() * 0.6, wanderT: 0, wanderA: angle, boostDropT: 0
+      aggression: devil ? 0.9 : 0.25 + Math.random() * 0.6, wanderT: 0, wanderA: angle, boostDropT: 0
     });
     return id;
   }
 
   retireBot() {
-    for (const s of this.snakes.values()) {
-      if (s.bot) {
-        this.snakes.delete(s.id);
-        const burst = this.burstOrbsFor(s);
-        this.broadcast({ t: 'death', id: s.id, name: s.name, bot: true, retired: true });
-        if (burst.length) this.broadcast({ t: 'orbAdd', orbs: burst });
-        return true;
+    /* Prefer retiring a regular bot — the Devil is the room's star.
+       Only the Devil gives up its seat when it's the last bot left. */
+    for (const pass of [0, 1]) {
+      for (const s of this.snakes.values()) {
+        if (s.bot && (pass === 1 || !s.devil)) {
+          this.snakes.delete(s.id);
+          const burst = this.burstOrbsFor(s);
+          this.broadcast({ t: 'death', id: s.id, name: s.name, bot: true, retired: true });
+          if (burst.length) this.broadcast({ t: 'orbAdd', orbs: burst });
+          return true;
+        }
       }
     }
     return false;
@@ -207,7 +223,10 @@ class Arena {
     switch (msg.t) {
       case 'hello': {
         const n = cleanName(msg.name);
-        if (n) { snake.name = n; this.broadcastRoster(); }
+        let changed = false;
+        if (n && n !== snake.name) { snake.name = n; changed = true; }
+        if (msg.skin === 'sensi' && snake.skin !== 'sensi') { snake.skin = 'sensi'; changed = true; }
+        if (changed) this.broadcastRoster();
         break;
       }
       case 'join': {   /* (re)enter the water — fresh snake */
@@ -240,6 +259,7 @@ class Arena {
         if (isNum(msg.score)) snake.score = clamp(Math.floor(msg.score), 0, Math.floor(snake.len / 8) + snake.eaten + MAX_SCORE_PER_LEN * 10);
         if (isNum(msg.zone)) snake.zone = clamp(Math.floor(msg.zone), 0, 2);
         snake.boost = !!msg.boost;
+        if (msg.skin === 'sensi') snake.skin = 'sensi';   /* signature skin, relayed with the state */
         if (Array.isArray(msg.pts)) {
           const pts = [];
           for (let i = 0; i < msg.pts.length && pts.length < 130; i += 2) {
@@ -251,7 +271,8 @@ class Arena {
         snake.alive = true;
         snake.lastSeen = this.now;
         this.broadcast({
-          t: 'state', id, x: Math.round(snake.x), y: Math.round(snake.y), a: snake.angle,
+          t: 'state', id, name: snake.name, skin: snake.skin,
+          x: Math.round(snake.x), y: Math.round(snake.y), a: snake.angle,
           len: Math.round(snake.len), score: snake.score, zone: snake.zone,
           boost: snake.boost, pts: snake.pts
         }, id);
@@ -300,11 +321,13 @@ class Arena {
   tick(nowMs) {
     if (isNum(nowMs)) this.now = nowMs;
     const dt = 0.1;
-    /* Backfill: a leaver's seat becomes a bot after a short delay. */
+    /* Backfill: a leaver's seat becomes a bot after a short delay.
+       If the Devil is gone, the backfill IS the Devil — it always
+       finds its way back to the reef. */
     if (this.snakes.size < TARGET_POP && this.now - this.lastLeaveAt >= BACKFILL_MS &&
         this.now - this.lastBotSpawnAt >= 1000) {
       this.lastBotSpawnAt = this.now;
-      this.spawnBot();
+      this.spawnBot({ devil: !this.devilAlive() });
       this.broadcastRoster();
     }
     for (const s of Array.from(this.snakes.values())) {
@@ -322,7 +345,8 @@ class Arena {
         continue;
       }
       this.broadcast({
-        t: 'state', id: s.id, x: Math.round(s.x), y: Math.round(s.y), a: s.angle,
+        t: 'state', id: s.id, name: s.name, skin: s.skin,
+        x: Math.round(s.x), y: Math.round(s.y), a: s.angle,
         len: Math.round(s.len), score: s.score, zone: s.zone, boost: s.boost, pts: s.pts
       });
     }

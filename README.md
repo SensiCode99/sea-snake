@@ -6,6 +6,8 @@
 
 **Grow long. Rule the reef.**
 
+*A SensiCode99 Original — made on the Jersey Shore 🌊*
+
 An original deep-sea arena game in a single HTML file — vanilla JavaScript +
 canvas, zero dependencies, zero external assets. Pilot a glowing sea snake
 through a reef full of rival snakes: eat plankton, grow enormous, and
@@ -27,9 +29,14 @@ Play it live (with its sister games) at
   your run ends and you burst into a feast of orbs.
 - 🪤 The trick is the trap: cut rivals off and let *their* heads find
   *your* body, then harvest everything they drop.
-- 🤖 Rival snakes are AI — they eat, grow, boost, fight each other, and
-  come back for more. The arena leaders board (top right) tracks who's
-  biggest right now.
+- 💜 **Your snake wears the signature skin** — Sensi purple `#9146FF`
+  with gold accents and a diamond crest, so it's recognisable in any
+  reef. In the live reef, every other player sees it too.
+- 🤖 Rival snakes are AI with Jersey Shore names — Tramcar, Boardwalk
+  Bob, Cape May Ray, Wildwood Willy, Saltwater Sam, Funnel Cake, Curly
+  Fry, The Watcher, Taffy, Pier Pressure, and Shore Thing. They eat,
+  grow, boost, fight each other, and come back for more. The arena
+  leaders board (top right) tracks who's biggest right now.
 - 🌑 **Three zones, one reef.** Growth drags you deeper — the whole arena
   transforms around you:
   - **Zone 1 · The Shallows** (start) — sunlit water, base speed, 7 rivals.
@@ -38,6 +45,12 @@ Play it live (with its sister games) at
   - **Zone 3 · The Abyss** (score 400) — near-black water with ember-red
     reef accents, ~30% faster, 11 rivals at their most aggressive.
   Your current zone rides in the HUD; a banner announces each descent.
+- 👹 **The Jersey Devil haunts the Abyss.** Now and then, an enormous
+  dark-red boss snake — six times your starting length, horns and all —
+  stirs in the deep and hunts. Fell it (its head meets your body, or
+  the reef) and its hide bursts into a feast of rich orbs. In the live
+  reef, the room keeps a Devil of its own: the biggest bot in the
+  water, dark red with the same name.
   Steering is tuned tight — a sharp, narrow turn radius that still holds
   steady at full boost.
 
@@ -55,7 +68,11 @@ shared reef where real players and bot snakes swim together.
 - **Bots fill the room:** the arena targets 8 snakes. Bots hold the
   seats when it's quiet, retire (in a burst of free orbs) as humans
   join, and backfill a few seconds after someone leaves — the reef is
-  never empty.
+  never empty. The server bots swim under the same Jersey Shore names
+  as the solo rivals, and one seat belongs to **the Jersey Devil** —
+  the biggest bot in the room. Your own snake arrives wearing the
+  purple-gold **sensi** skin (your client declares `skin: 'sensi'`,
+  the room relays it, and everyone else renders you in it).
 - **LIVE vs SOLO:** if the room is reachable you play **LIVE** (the HUD
   shows 🟢 LIVE and the snake count); if not — offline, server down,
   or not deployed yet — the game quietly runs the original solo bot
@@ -93,7 +110,7 @@ shared reef where real players and bot snakes swim together.
   remote players arrive as state streams and render through the exact
   same snake-drawing code as local bots. The server core is
   transport-agnostic and fully testable in plain Node
-  (`server/test/` — 66 assertions, no wrangler needed).
+  (`server/test/` — 84 assertions, no wrangler needed).
 - Plays and times are counted anonymously — no accounts, no tracking.
   Leaderboard names are typed in by the players themselves.
 - Works on desktop and mobile (touch steer + boost button, responsive

@@ -142,6 +142,32 @@ ok(arena2.snakes.size === TARGET_POP + 1, 'extra human still admitted (no hard c
 arena2.removeClient(extra.id);
 ok(arena2.snakes.size === TARGET_POP, 'extra leaves cleanly');
 
+/* ---------- 9. Identity: signature skin relay + the Jersey Devil ---------- */
+console.log('\n[9] Identity — sensi skin + Jersey Devil');
+const arena3 = new Arena();
+const bots3 = Array.from(arena3.snakes.values()).filter((s) => s.bot);
+const devil3 = bots3.find((s) => s.devil);
+ok(!!devil3, 'the reef has a Jersey Devil bot');
+ok(devil3 && devil3.name === '👹 Jersey Devil' && devil3.skin === 'devil', 'Devil carries its name + devil skin id');
+ok(devil3 && bots3.every((s) => s === devil3 || s.len < devil3.len), 'Devil is the biggest snake in the room (' + (devil3 ? Math.round(devil3.len) : 0) + 'u)');
+const JERSEY_NAMES = ['TRAMCAR', 'BOARDWALK BOB', 'CAPE MAY RAY', 'WILDWOOD WILLY', 'SALTWATER SAM', 'FUNNEL CAKE', 'CURLY FRY', 'THE WATCHER', 'TAFFY', 'PIER PRESSURE', 'SHORE THING'];
+ok(bots3.some((s) => s.name === 'TRAMCAR') && bots3.every((s) => s.devil || JERSEY_NAMES.indexOf(s.name) !== -1), 'bot roster swims under Jersey Shore names');
+const D = fakeClient(arena3, 'Dave');
+const E = fakeClient(arena3, 'Erin');
+send(arena3, D, { t: 'hello', name: 'Dave', skin: 'sensi' }, now);
+ok(arena3.snakes.get(D.id).skin === 'sensi', 'hello skin:sensi is stored on the roster record');
+ok(E.msgs('roster').some((m) => (m.players || []).some((p) => p.id === D.id && p.skin === 'sensi')), 'roster broadcast carries the sensi skin');
+send(arena3, D, { t: 'join' }, now);
+E.clear();
+const dS = arena3.snakes.get(D.id);
+send(arena3, D, { t: 'state', x: dS.x + 10, y: dS.y, a: 0.2, len: START_LEN, score: 30, zone: 0, boost: false, skin: 'sensi', pts: [dS.x + 10, dS.y] }, now + 50);
+const dRelay = E.msgs('state').filter((m) => m.id === D.id);
+ok(dRelay.length === 1 && dRelay[0].skin === 'sensi', 'relayed state carries skin:sensi to other players');
+E.clear();
+for (let i = 0; i < 5; i++) arena3.tick(now + 1000 + i * 100);
+const devilState = E.msgs('state').find((m) => m.skin === 'devil');
+ok(!!devilState && devilState.name === '👹 Jersey Devil', 'Devil bot state broadcasts carry name + devil skin');
+
 console.log('\n==================================');
 console.log('ARENA HARNESS: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
