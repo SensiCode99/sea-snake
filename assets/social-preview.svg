@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Sea Snake">
+<rect width="1280" height="640" fill="#0b0f17"/>
+<svg x="0" y="0" width="1280" height="500" viewBox="0 0 340 230" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="ss-sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e3a5c"/><stop offset=".5" stop-color="#082642"/><stop offset="1" stop-color="#04101f"/></linearGradient>
+    <radialGradient id="ss-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c9a7ff" stop-opacity=".95"/><stop offset=".55" stop-color="#9146ff" stop-opacity=".45"/><stop offset="1" stop-color="#9146ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="ss-orb" cx=".42" cy=".38" r=".7"><stop offset="0" stop-color="#fffbe0"/><stop offset=".6" stop-color="#ffd166"/><stop offset="1" stop-color="#e09b1f"/></radialGradient>
+    <linearGradient id="ss-body" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7b2ff7"/><stop offset=".55" stop-color="#9146ff"/><stop offset="1" stop-color="#b18cff"/></linearGradient>
+  </defs>
+  <rect width="340" height="230" fill="url(#ss-sea)"/>
+  <g fill="#bfe3ff" opacity=".07"><path d="M40 0l34 0-14 150-30 0z"/><path d="M150 0l26 0-8 120-24 0z"/><path d="M268 0l30 0-12 140-26 0z"/></g>
+  <g fill="#e8fbff"><circle cx="30" cy="26" r="1.8"/><circle cx="88" cy="14" r="1.4"/><circle cx="196" cy="22" r="1.8"/><circle cx="262" cy="40" r="1.4"/><circle cx="318" cy="18" r="1.8"/><circle cx="140" cy="44" r="1.3"/></g>
+  <g fill="#dff4ff" opacity=".5"><circle cx="52" cy="150" r="3"/><circle cx="66" cy="128" r="2.2"/><circle cx="298" cy="120" r="2.6"/><circle cx="286" cy="96" r="1.9"/><circle cx="238" cy="176" r="2.2"/></g>
+  <!-- the Jersey Devil, deep below -->
+  <g opacity=".85">
+    <path d="M252 226q6-26-4-40 10 2 16 10 10-8 20-4-6 8-4 16 12 4 16 18z" fill="#2a0a12"/>
+    <path d="M258 196q14-10 30-2" fill="none" stroke="#2a0a12" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="266" cy="203" r="2.4" fill="#ff3b30"/><circle cx="282" cy="201" r="2.4" fill="#ff3b30"/>
+    <path d="M254 188l-6-10M292 190l7-9" stroke="#2a0a12" stroke-width="4" stroke-linecap="round"/>
+  </g>
+  <!-- reef floor silhouettes -->
+  <path d="M0 214q40-14 84-6 50-12 96-2 60-10 100 0 34-6 60 2v22H0z" fill="#03101d"/>
+  <g stroke="#0d2f47" stroke-width="5" stroke-linecap="round" fill="none"><path d="M18 218q2-18-4-28M20 200q-12-6-16-16M22 202q10-10 10-20M322 218q-2-16 4-26M320 202q12-6 15-15"/></g>
+  <g fill="#123f57"><ellipse cx="58" cy="216" rx="16" ry="7"/><ellipse cx="238" cy="220" rx="20" ry="8"/></g>
+  <!-- scattered orbs -->
+  <g><circle cx="70" cy="86" r="17" fill="url(#ss-glow)"/><circle cx="70" cy="86" r="6" fill="url(#ss-orb)"/><circle cx="128" cy="52" r="13" fill="url(#ss-glow)"/><circle cx="128" cy="52" r="4.6" fill="url(#ss-orb)"/><circle cx="238" cy="66" r="15" fill="url(#ss-glow)"/><circle cx="238" cy="66" r="5.4" fill="url(#ss-orb)"/><circle cx="300" cy="150" r="12" fill="url(#ss-glow)"/><circle cx="300" cy="150" r="4.2" fill="url(#ss-orb)"/><circle cx="42" cy="196" r="11" fill="url(#ss-glow)"/><circle cx="42" cy="196" r="4" fill="url(#ss-orb)"/></g>
+  <!-- the sensi snake: purple-gold, bold S-curve -->
+  <path d="M-8 178 C60 178 62 108 128 106 C196 104 190 44 262 40" fill="none" stroke="#2a0a4a" stroke-width="37" stroke-linecap="round" opacity=".55"/>
+  <path d="M-8 174 C60 174 62 104 128 102 C196 100 190 40 262 36" fill="none" stroke="url(#ss-body)" stroke-width="30" stroke-linecap="round"/>
+  <path d="M-8 174 C60 174 62 104 128 102 C196 100 190 40 262 36" fill="none" stroke="#ffd166" stroke-width="8" stroke-linecap="round" stroke-dasharray="0.1 25" opacity=".9"/>
+  <g>
+    <circle cx="276" cy="35" r="34" fill="url(#ss-glow)"/>
+    <circle cx="276" cy="35" r="21" fill="#9146ff" stroke="#ffd166" stroke-width="4"/>
+    <path d="M262 22q14-12 28 0" fill="none" stroke="#ffd166" stroke-width="4" stroke-linecap="round"/>
+    <ellipse cx="269" cy="33" rx="5.4" ry="6.6" fill="#fff8ea"/><ellipse cx="284" cy="33" rx="5.4" ry="6.6" fill="#fff8ea"/>
+    <circle cx="270" cy="35" r="3.2" fill="#160a2e"/><circle cx="285" cy="35" r="3.2" fill="#160a2e"/>
+    <circle cx="271" cy="33" r="1.2" fill="#fff"/><circle cx="286" cy="33" r="1.2" fill="#fff"/>
+    <path d="M296 30l14-6M296 38l14 3" stroke="#ff5d8f" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <g fill="#fff3a6"><path d="M104 158l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM206 148l1.6 5 5 1.6-5 1.6-1.6 5-1.6-5-5-1.6 5-1.6z"/></g>
+</svg>
+<rect y="500" width="1280" height="6" fill="#b18cff"/>
+<text x="64" y="574" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="54" font-weight="800" fill="#f4f6fb">Sea Snake</text>
+<text x="64" y="616" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" fill="#9fb0c7">Grow long. Rule the reef.  ·  games.sensicode99.com</text>
+</svg>
