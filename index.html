@@ -165,6 +165,7 @@
   <div class="pill">⭐ Score <b class="gold" id="hudScore">0</b></div>
   <div class="pill">🏆 Best <b class="gold" id="hudBest">0</b></div>
   <div class="pill">🌊 Zone <b id="hudZone">1 · THE SHALLOWS</b></div>
+  <div class="pill" id="hudMp">⚪ Solo — bots</div>
 </div>
 <div id="leaders" class="hidden"><h3>ARENA LEADERS</h3><div id="leaderRows"></div></div>
 <div id="killfeed"></div>
@@ -186,6 +187,7 @@
       <li>💀 If your <b>head</b> hits another snake's body — or the reef wall — you're done. Trick rivals into hitting <b>yours</b>.</li>
     </ul>
     <button id="playBtn" class="bigbtn">▶ &nbsp;DIVE IN</button>
+    <p class="bestline" id="menuMp">⚪ Solo — bots (connecting to the live reef…)</p>
     <p class="bestline" id="menuBest"></p>
   </div>
 </div>
@@ -764,10 +766,20 @@ function spawnAI(skinIdx, atEdge) {
 }
 function newWorld() {
   world = { orbs: [], snakes: [] };
-  for (var i = 0; i < ORB_TARGET; i++) world.orbs.push(scatterOrb(world));
+  MP.live = MP.connected;   /* a welcomed socket means this dive is LIVE; otherwise solo bots */
+  if (MP.live) {
+    MP.applyOrbSnapshot();   /* the shared orb field comes from the server */
+  } else {
+    for (var i = 0; i < ORB_TARGET; i++) world.orbs.push(scatterOrb(world));
+  }
   player = new Snake(WORLD / 2, WORLD / 2, -Math.PI / 2, SKINS[0], true, null);
   world.snakes.push(player);
-  for (var j = 0; j < AI_COUNT; j++) world.snakes.push(spawnAI(j + 1, false));
+  if (!MP.live) {
+    for (var j = 0; j < AI_COUNT; j++) world.snakes.push(spawnAI(j + 1, false));
+  } else {
+    MP.send({ t: 'join' });   /* (re)enter the shared water */
+    MP.refreshStatus();
+  }
   respawnQueue = [];
   floaters = [];
   elapsed = 0;
@@ -783,7 +795,9 @@ function advanceZone() {
   zoneMsg = 'ZONE ' + (zoneIdx + 1) + ' — ' + z.name;
   zoneMsgT = 3.2;
   /* Reinforcements: deeper water holds more rivals. New arrivals
-     swim in from the reef edge. */
+     swim in from the reef edge. (Solo only — in the live reef the
+     server owns the population; zones stay a per-player ladder.) */
+  if (MP.live) return;
   var alive = 0, i;
   for (i = 0; i < world.snakes.length; i++) if (!world.snakes[i].dead && !world.snakes[i].isPlayer) alive++;
   for (i = alive; i < z.aiCount; i++) world.snakes.push(spawnAI(1 + (aiExtra++ % (SKINS.length - 1)), true));
@@ -847,6 +861,12 @@ function humanBrain(s) {
 function killSnake(s, killer) {
   if (s.dead) return;
   s.dead = true;
+  if (MP.live) {
+    /* Live reef: the server owns the feast — send our burst, it
+       broadcasts the orbs back to everyone (us included). */
+    if (s.isPlayer) { MP.sendDeath(); AU.die(); gameOver(); }
+    return;
+  }
   burstSnake(s);
   if (killer && killer.isPlayer && !s.isPlayer) {
     player.kills++;
@@ -894,12 +914,16 @@ function stepGame(dt) {
         s.targetLen += o.v;
         s.eaten++;
         world.orbs.splice(j, 1);
-        if (s.isPlayer) AU.eat();
+        if (s.isPlayer) {
+          AU.eat();
+          if (MP.live && o.id !== undefined) MP.send({ t: 'eat', orb: o.id });   /* claim it from the shared field */
+        }
       }
     }
   }
-  /* Top the plankton back up. */
-  while (world.orbs.length < ORB_TARGET) world.orbs.push(scatterOrb(world));
+  /* Top the plankton back up. (Solo only — the server owns the
+     shared field in the live reef and broadcasts replacements.) */
+  while (!MP.live && world.orbs.length < ORB_TARGET) world.orbs.push(scatterOrb(world));
   /* Collisions: heads vs the reef wall. */
   for (i = 0; i < world.snakes.length; i++) {
     s = world.snakes[i];
@@ -923,6 +947,22 @@ function stepGame(dt) {
         if (dist2(ah.x, ah.y, pts[m].x, pts[m].y) < br * br) { killSnake(a, b); break; }
       }
       if (a.dead) break;
+    }
+  }
+  /* Live reef: remote bodies are just as fatal as local ones. */
+  if (MP.live && player && !player.dead) {
+    var ph2 = player.head();
+    var remotes = MP.remoteList();
+    for (i = 0; i < remotes.length; i++) {
+      var rb = remotes[i];
+      if (rb.dead || rb.points.length < 6) continue;
+      var rbr = rb.radius() * 0.88;
+      for (var m2 = 4; m2 < rb.points.length; m2 += 2) {
+        var rp = rb.points[m2];
+        if (Math.abs(rp.x - ph2.x) > rbr + 12 || Math.abs(rp.y - ph2.y) > rbr + 12) continue;
+        if (dist2(ph2.x, ph2.y, rp.x, rp.y) < rbr * rbr) { killSnake(player, null); break; }
+      }
+      if (player.dead) break;
     }
   }
   /* Sweep the dead (player stays for the game-over backdrop). */
@@ -974,6 +1014,11 @@ function render(now) {
   /* Snakes: rivals first, player last (on top). */
   var ordered = world.snakes.slice().sort(function (a, b) { return (a.isPlayer ? 1 : 0) - (b.isPlayer ? 1 : 0); });
   for (var i = 0; i < ordered.length; i++) if (!ordered[i].dead) drawSnake(ordered[i], t);
+  /* Live reef remotes swim on the same canvas. */
+  if (MP.live) {
+    var rl = MP.remoteList();
+    for (var ri = 0; ri < rl.length; ri++) if (!rl[ri].dead && rl[ri].points.length > 1) drawSnake(rl[ri], t);
+  }
   /* Floaters. */
   ctx.textAlign = 'center';
   for (var f = 0; f < floaters.length; f++) {
@@ -1182,6 +1227,15 @@ function drawMinimap() {
       ctx.beginPath(); ctx.arc(mx + hp.x * k, my + hp.y * k, 5.6, 0, Math.PI * 2); ctx.stroke();
     }
   }
+  if (MP.live) {
+    var rl2 = MP.remoteList();
+    for (var j = 0; j < rl2.length; j++) {
+      var rs = rl2[j];
+      if (rs.dead || !rs.points.length) continue;
+      ctx.fillStyle = rs.skin.body;
+      ctx.beginPath(); ctx.arc(mx + rs.points[0].x * k, my + rs.points[0].y * k, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
   ctx.restore();
 }
 
@@ -1207,7 +1261,9 @@ function updateHUD(dt) {
   hudScore.textContent = fmt(player.score());
   hudBest.textContent = fmt(Math.max(best, player.score()));
   hudZone.textContent = (zoneIdx + 1) + ' · ' + curZone().name;
-  var ranked = world.snakes.filter(function (s) { return !s.dead; }).sort(function (a, b) { return b.len - a.len; }).slice(0, 5);
+  var rankedSrc = MP.live ? world.snakes.concat(MP.remoteList()) : world.snakes;
+  var ranked = rankedSrc.filter(function (s) { return !s.dead; }).sort(function (a, b) { return b.len - a.len; }).slice(0, 5);
+  MP.refreshStatus();
   var html = '';
   for (var i = 0; i < ranked.length; i++) {
     var s = ranked[i];
@@ -1218,6 +1274,7 @@ function updateHUD(dt) {
 }
 function startGame() {
   AU.init();
+  if (!MP.connected) MP.connect();   /* try the live reef; solo fallback is automatic */
   newWorld();
   zoneMsg = 'ZONE 1 — ' + ZONES[0].name;
   zoneMsgT = 2.4;
@@ -1265,6 +1322,253 @@ el('againBtn').addEventListener('click', startGame);
 if (best > 0) el('menuBest').innerHTML = '🏆 Your best: <b>' + fmt(best) + ' pts</b>';
 document.addEventListener('visibilitychange', function () { if (document.hidden && state === 'playing' && !paused) togglePause(); });
 
+/* ================= MULTIPLAYER (LIVE REEF) =================
+   Sea Snake can swim in a shared live arena run by a Cloudflare
+   Worker + Durable Object (see server/ in this repo). The client is
+   authoritative over its own snake and streams state at ~12 Hz; the
+   server sanity-clamps claims, relays them, owns the shared orb
+   field, and backfills empty seats with bot snakes.
+
+   Modes:
+   - LIVE: connected — world.snakes holds ONLY the local player;
+     every other snake (humans + server bots) is a "remote" rendered
+     from relayed state, interpolated between updates.
+   - SOLO: no server (unreachable, timed out, or not deployed yet) —
+     the original local bot game, completely unchanged.
+   The fallback is seamless: if the socket drops mid-run, local bots
+   swim in and the run continues solo. */
+var MP_SERVER = 'wss://sea-snake-live.YOUR-ACCOUNT.workers.dev/ws';   /* ← set to the deployed Worker URL (see server/DEPLOY.md) */
+function mpServerUrl() {
+  try {
+    var q = new URLSearchParams(window.location.search).get('server');
+    if (q) return q;
+    var saved = localStorage.getItem('sea_snake_server');
+    if (saved) return saved;
+  } catch (e) {}
+  return MP_SERVER;
+}
+function mpPlayerName() {
+  try {
+    var n = localStorage.getItem('sensicode99_username');
+    if (n && n.trim()) return n.trim().slice(0, 16);
+  } catch (e) {}
+  return 'Guest-' + (1000 + Math.floor(Math.random() * 9000));
+}
+var MP = {
+  ws: null, connected: false, connecting: false, live: false,
+  id: null, name: mpPlayerName(), remotes: {}, rosterCount: 0,
+  orbSnapshot: null, sendT: 0, welcomeT: 0,
+  send: function (obj) {
+    if (this.ws && this.ws.readyState === 1) {
+      try { this.ws.send(JSON.stringify(obj)); } catch (e) {}
+    }
+  },
+  remoteList: function () {
+    var out = [];
+    for (var id in this.remotes) out.push(this.remotes[id]);
+    return out;
+  },
+  statusText: function () {
+    if (this.live) return '🟢 LIVE — ' + Math.max(1, this.rosterCount) + ' snakes in the reef';
+    if (this.connected) return '🟢 Live reef ready — next dive is LIVE';
+    if (this.connecting) return '🟡 Connecting to the live reef…';
+    return '⚪ Solo — bots';
+  },
+  refreshStatus: function () {
+    var t = this.statusText();
+    var h = el('hudMp'); if (h) h.textContent = t;
+    var m = el('menuMp'); if (m) m.textContent = t;
+  },
+  connect: function () {
+    if (this.connected || this.connecting || typeof WebSocket === 'undefined') return;
+    var url = mpServerUrl();
+    if (!url || url.indexOf('YOUR-ACCOUNT') !== -1) { this.refreshStatus(); return; }   /* not deployed yet — stay solo */
+    this.connecting = true;
+    this.refreshStatus();
+    var ws;
+    try { ws = new WebSocket(url + (url.indexOf('?') === -1 ? '?' : '&') + 'name=' + encodeURIComponent(this.name)); }
+    catch (e) { this.connecting = false; this.refreshStatus(); return; }
+    this.ws = ws;
+    var self = this;
+    var deadline = setTimeout(function () {
+      if (!self.connected) {   /* no welcome in time — solo it is */
+        self.connecting = false;
+        try { ws.close(); } catch (e) {}
+        if (self.ws === ws) self.ws = null;
+        self.refreshStatus();
+      }
+    }, 3000);
+    ws.onopen = function () { self.send({ t: 'hello', name: self.name }); };
+    ws.onmessage = function (ev) {
+      var msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (!msg || typeof msg !== 'object') return;
+      self.onMessage(msg, function () { clearTimeout(deadline); });
+    };
+    ws.onclose = function () {
+      var wasLive = self.live;
+      self.connected = false; self.connecting = false; self.live = false;
+      self.id = null; self.remotes = {}; self.orbSnapshot = null;
+      if (self.ws === ws) self.ws = null;
+      if (wasLive) self.fallbackToSolo();
+      self.refreshStatus();
+    };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  },
+  onMessage: function (msg, markWelcomed) {
+    switch (msg.t) {
+      case 'welcome':
+        markWelcomed();
+        this.connecting = false; this.connected = true;
+        this.id = msg.id; this.rosterCount = msg.count || 0;
+        if (Array.isArray(msg.orbs)) this.orbSnapshot = msg.orbs;
+        this.refreshStatus();
+        break;
+      case 'joined':
+        if (Array.isArray(msg.orbs)) { this.orbSnapshot = msg.orbs; this.applyOrbSnapshot(); }
+        if (msg.count) this.rosterCount = msg.count;
+        break;
+      case 'roster': {
+        this.rosterCount = msg.count || 0;
+        var alive = {};
+        var list = msg.players || [];
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].id === this.id) continue;
+          alive[list[i].id] = list[i];
+          var r = this.remotes[list[i].id];
+          if (r) {
+            r.dead = !list[i].alive;
+            if (list[i].name) r.skin.name = list[i].name;
+            if (typeof list[i].skin === 'number') {
+              var b = SKINS[((list[i].skin % SKINS.length) + SKINS.length) % SKINS.length];
+              r.skin.body = b.body; r.skin.belly = b.belly; r.skin.glow = b.glow;
+            }
+          }
+        }
+        for (var rid in this.remotes) if (!alive[rid]) delete this.remotes[rid];
+        this.refreshStatus();
+        break;
+      }
+      case 'state': {
+        if (msg.id === this.id || !isFinite(msg.x) || !isFinite(msg.y)) break;
+        var rem = this.remotes[msg.id];
+        if (!rem) {
+          /* Skin/name come from the roster when it arrives; until
+             then use a neutral skin slot from the message order. */
+          rem = this.makeRemote(msg.id, msg.name, msg.skin);
+          this.remotes[msg.id] = rem;
+        }
+        rem.dead = false;
+        rem.angle = msg.a || 0;
+        rem.len = msg.len || rem.len;
+        rem.score = msg.score || 0;
+        rem.zone = msg.zone || 0;
+        rem.boosting = !!msg.boost;
+        if (Array.isArray(msg.pts) && msg.pts.length >= 2) {
+          var tgt = [];
+          for (var p = 0; p + 1 < msg.pts.length; p += 2) tgt.push({ x: msg.pts[p], y: msg.pts[p + 1] });
+          rem.ptsT = tgt;
+          if (!rem.points.length) rem.points = tgt.map(function (q) { return { x: q.x, y: q.y }; });
+        } else if (!rem.points.length) {
+          rem.points = [{ x: msg.x, y: msg.y }];
+          rem.ptsT = rem.points.slice();
+        }
+        break;
+      }
+      case 'orbAdd':
+        if (world && Array.isArray(msg.orbs)) {
+          for (var a = 0; a < msg.orbs.length; a++) {
+            if (world.orbs.length >= ORB_HARD_CAP) break;
+            if (!world.orbs.some(function (o) { return o.id === msg.orbs[a].id; })) world.orbs.push(this.normalizeOrb(msg.orbs[a]));
+          }
+        }
+        break;
+      case 'orbGone':
+        if (world) {
+          for (var g = world.orbs.length - 1; g >= 0; g--) if (world.orbs[g].id === msg.id) world.orbs.splice(g, 1);
+        }
+        break;
+      case 'death': {
+        if (msg.id === this.id) break;
+        var dead = this.remotes[msg.id];
+        if (dead) { dead.dead = true; delete this.remotes[msg.id]; }
+        if (state === 'playing' && msg.name) { killMsg = '💀 ' + msg.name + ' burst into plankton'; killMsgT = 2.6; }
+        break;
+      }
+    }
+  },
+  makeRemote: function (id, name, skinIdx) {
+    var base = SKINS[((skinIdx || 1) % SKINS.length + SKINS.length) % SKINS.length];
+    var skin = { name: name || base.name, body: base.body, belly: base.belly, glow: base.glow };
+    return {
+      id: id, remote: true, isPlayer: false, dead: false,
+      skin: skin, len: START_LEN, angle: 0, boosting: false, zone: 0, score: 0,
+      points: [], ptsT: [],
+      radius: function () { return 9 + Math.min(15, this.len / 240); }
+    };
+  },
+  normalizeOrb: function (o) {
+    return {
+      id: o.id, x: o.x, y: o.y, v: o.v || 8, hue: (o.hue !== undefined ? o.hue : 168),
+      r: o.big ? 7.5 : 3.6 + Math.random() * 2.2, ph: Math.random() * Math.PI * 2, big: !!o.big
+    };
+  },
+  applyOrbSnapshot: function () {
+    if (!world || !this.orbSnapshot) return;
+    world.orbs = [];
+    for (var i = 0; i < this.orbSnapshot.length; i++) world.orbs.push(this.normalizeOrb(this.orbSnapshot[i]));
+  },
+  sendDeath: function () {
+    if (!player) return;
+    var burst = [];
+    var step = Math.max(2, Math.floor(player.points.length / 60));
+    for (var i = 0; i < player.points.length && burst.length < 60; i += step) {
+      var p = player.points[i];
+      burst.push({ x: Math.round(p.x), y: Math.round(p.y), v: 9 + Math.random() * 6, hue: 168, big: Math.random() < 0.12 });
+    }
+    this.send({ t: 'die', burst: burst });
+  },
+  fallbackToSolo: function () {
+    /* Socket died mid-run: local bots swim in, orbs top back up
+       (stepGame's solo top-up resumes on its own), run continues. */
+    this.remotes = {};
+    if (world && player && state === 'playing') {
+      for (var j = 0; j < AI_COUNT; j++) world.snakes.push(spawnAI(j + 1, true));
+      killMsg = '⚪ Live reef lost — swimming solo with bots';
+      killMsgT = 2.6;
+    }
+  },
+  update: function (dt) {
+    /* Interpolate remote bodies toward their latest relayed trail. */
+    for (var id in this.remotes) {
+      var r = this.remotes[id];
+      if (!r.ptsT.length || !r.points.length) continue;
+      while (r.points.length < r.ptsT.length) { var tail = r.points[r.points.length - 1]; r.points.push({ x: tail.x, y: tail.y }); }
+      if (r.points.length > r.ptsT.length) r.points.length = r.ptsT.length;
+      for (var i = 0; i < r.points.length; i++) {
+        var f = Math.min(1, dt * (i === 0 ? 16 : 9));
+        r.points[i].x += (r.ptsT[i].x - r.points[i].x) * f;
+        r.points[i].y += (r.ptsT[i].y - r.points[i].y) * f;
+      }
+    }
+    /* Stream our own state at ~12 Hz while alive in a live world. */
+    if (!this.live || state !== 'playing' || paused || !player || player.dead) return;
+    this.sendT -= dt;
+    if (this.sendT > 0) return;
+    this.sendT = 0.08;
+    var h = player.head();
+    var pts = [];
+    for (var k = 0; k < player.points.length && pts.length < 240; k += 2) {
+      pts.push(Math.round(player.points[k].x), Math.round(player.points[k].y));
+    }
+    this.send({
+      t: 'state', x: Math.round(h.x), y: Math.round(h.y), a: player.angle,
+      len: Math.round(player.targetLen), score: player.score(), zone: zoneIdx,
+      boost: player.boosting, pts: pts
+    });
+  }
+};
+
 /* ================= MAIN LOOP ================= */
 var lastNow = 0;
 function frame(now) {
@@ -1292,6 +1596,7 @@ function frame(now) {
       if (!s.dead && !s.isPlayer) { aiThink(s, dt, world); s.step(dt); }
     }
   }
+  MP.update(dt);   /* interpolate remotes + stream our state (live mode) */
   render(now);
   if (paused && state === 'playing') {
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1303,6 +1608,8 @@ function frame(now) {
     ctx.fillText('⏸ PAUSED', viewW / 2, viewH / 2);
   }
 }
+MP.connect();   /* warm up the live reef while the menu is up; solo fallback is automatic */
+MP.refreshStatus();
 requestAnimationFrame(frame);
 </script>
 </body>

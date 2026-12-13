@@ -41,6 +41,34 @@ Play it live (with its sister games) at
   Steering is tuned tight — a sharp, narrow turn radius that still holds
   steady at full boost.
 
+## Multiplayer — the Live Reef 🟢
+
+Sea Snake has a **live multiplayer arena** (the studio's first): one
+shared reef where real players and bot snakes swim together.
+
+- **How it works:** a Cloudflare Worker + Durable Object runs the room
+  (`server/` in this repo). Your browser streams your snake's state to
+  the room ~12 times a second; the room sanity-checks it, relays it to
+  everyone else, and owns the shared plankton field — so every player
+  sees (and fights over) the same food. Fallen snakes burst into orbs
+  for the whole room.
+- **Bots fill the room:** the arena targets 8 snakes. Bots hold the
+  seats when it's quiet, retire (in a burst of free orbs) as humans
+  join, and backfill a few seconds after someone leaves — the reef is
+  never empty.
+- **LIVE vs SOLO:** if the room is reachable you play **LIVE** (the HUD
+  shows 🟢 LIVE and the snake count); if not — offline, server down,
+  or not deployed yet — the game quietly runs the original solo bot
+  game instead. If the connection drops mid-run, local bots swim in
+  and your run continues. No accounts: your leaderboard name is your
+  snake's name (or `Guest-####`).
+- **Zones stay personal:** your Shallows → Open Deep → Abyss ladder is
+  driven by your own score in both modes.
+- **Deploying it:** the stack ships deployment-ready but is not
+  deployed out of the box — see **[server/DEPLOY.md](server/DEPLOY.md)**
+  for the exact steps. Developers can point any copy of the game at a
+  test room with `?server=wss://…/ws` in the URL.
+
 ## Controls
 
 | Action | Desktop | Mobile |
@@ -61,8 +89,11 @@ Play it live (with its sister games) at
   bubble blips. No audio files, nothing bass-heavy.
 - Snakes (player and AI alike) are one class with swappable "brains" —
   human input or AI steering — and simulation/render are separate passes.
-  Sea Snake is the studio's intended first multiplayer testbed; that
-  structure is deliberate.
+  That structure is what the live multiplayer (above) is built on:
+  remote players arrive as state streams and render through the exact
+  same snake-drawing code as local bots. The server core is
+  transport-agnostic and fully testable in plain Node
+  (`server/test/` — 66 assertions, no wrangler needed).
 - Plays and times are counted anonymously — no accounts, no tracking.
   Leaderboard names are typed in by the players themselves.
 - Works on desktop and mobile (touch steer + boost button, responsive
