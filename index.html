@@ -72,6 +72,21 @@
     pointer-events:none; text-align:center; font-size:15px; letter-spacing:.06em;
     color:var(--gold); text-shadow:0 2px 10px rgba(0,0,0,.8); min-height:22px;
   }
+  #zoneBanner{
+    position:fixed; left:50%; top:27%; transform:translate(-50%,-50%) scale(.92); z-index:5;
+    pointer-events:none; text-align:center; opacity:0;
+    transition:opacity .45s ease, transform .45s ease; width:max-content; max-width:94vw;
+  }
+  #zoneBanner.show{opacity:1; transform:translate(-50%,-50%) scale(1);}
+  #zoneBannerTitle{
+    font-size:34px; font-weight:800; letter-spacing:.14em; color:var(--ink);
+    text-shadow:0 4px 24px rgba(0,0,0,.85);
+  }
+  #zoneBannerSub{
+    font-size:14px; letter-spacing:.06em; color:var(--gold); margin-top:6px;
+    text-shadow:0 2px 10px rgba(0,0,0,.8);
+  }
+  @media (max-width:560px){ #zoneBannerTitle{font-size:22px;} #zoneBannerSub{font-size:12px;} }
   /* ---------- Buttons ---------- */
   .iconbtn{
     position:fixed; z-index:6; width:46px; height:46px; border-radius:50%;
@@ -149,9 +164,11 @@
   <div class="pill">🐍 Length <b id="hudLen">0</b></div>
   <div class="pill">⭐ Score <b class="gold" id="hudScore">0</b></div>
   <div class="pill">🏆 Best <b class="gold" id="hudBest">0</b></div>
+  <div class="pill">🌊 Zone <b id="hudZone">1 · THE SHALLOWS</b></div>
 </div>
 <div id="leaders" class="hidden"><h3>ARENA LEADERS</h3><div id="leaderRows"></div></div>
 <div id="killfeed"></div>
+<div id="zoneBanner"><div id="zoneBannerTitle"></div><div id="zoneBannerSub"></div></div>
 
 <button id="muteBtn" class="iconbtn" title="Mute (M)">🔊</button>
 <button id="pauseBtn" class="iconbtn hidden" title="Pause (P)">⏸</button>
@@ -165,6 +182,7 @@
       <li>🌀 <b>Steer</b> with your mouse, WASD / arrow keys, or by dragging on touch.</li>
       <li>⚡ <b>Boost</b> with SPACE, mouse hold, or the BOOST button — it burns a little length.</li>
       <li>🫧 Eat <b>glowing plankton</b> to grow. Fallen snakes burst into a feast.</li>
+      <li>🌑 Growth drags you deeper: <b>The Shallows → The Open Deep → The Abyss</b> — each zone is faster, darker, and meaner.</li>
       <li>💀 If your <b>head</b> hits another snake's body — or the reef wall — you're done. Trick rivals into hitting <b>yours</b>.</li>
     </ul>
     <button id="playBtn" class="bigbtn">▶ &nbsp;DIVE IN</button>
@@ -508,6 +526,44 @@ var decor = [];
   }
 })();
 
+/* ================= ZONES =================
+   The arena is one reef, but growth drags you into deeper water.
+   Crossing a score milestone transforms the whole arena (palette,
+   ambient light) and raises the stakes: everything swims faster and
+   the rivals get meaner and more numerous. Whole-arena phase change
+   on a milestone — deliberately NOT separate maps, so a run flows. */
+var ZONES = [
+  { name: 'THE SHALLOWS', tag: 'Sunlit water. Learn the ropes.',
+    minScore: 0,   speed: 1.00, aiSpeed: 1.00, aiCount: 7,  aggro: 1.00,
+    pal: { g0: [10, 58, 92],  g1: [6, 39, 65],   g2: [2, 13, 26],  ray: [120, 220, 255], rayA: 0.055,
+           void: [1, 4, 9],   rock: [13, 34, 51], line: [70, 190, 190], speck: [255, 127, 160],
+           drock: [6, 24, 38], coralA: [146, 64, 110], coralB: [64, 110, 146], weed: [28, 110, 80] } },
+  { name: 'THE OPEN DEEP', tag: 'The light thins. Everything moves quicker here.',
+    minScore: 150, speed: 1.15, aiSpeed: 1.08, aiCount: 9,  aggro: 1.35,
+    pal: { g0: [5, 42, 84],   g1: [3, 25, 54],   g2: [1, 8, 20],   ray: [90, 170, 255],  rayA: 0.034,
+           void: [0, 2, 7],   rock: [8, 24, 44],  line: [60, 150, 220], speck: [110, 180, 255],
+           drock: [4, 16, 30], coralA: [90, 60, 150], coralB: [40, 80, 150], weed: [16, 80, 90] } },
+  { name: 'THE ABYSS', tag: 'No light reaches here. Only the fast survive.',
+    minScore: 400, speed: 1.30, aiSpeed: 1.16, aiCount: 11, aggro: 1.70,
+    pal: { g0: [13, 6, 15],   g1: [6, 3, 10],    g2: [0, 0, 0],    ray: [255, 96, 80],   rayA: 0.020,
+           void: [0, 0, 0],   rock: [22, 9, 13],  line: [255, 70, 80], speck: [255, 80, 60],
+           drock: [10, 4, 8], coralA: [150, 40, 50], coralB: [84, 30, 60], weed: [42, 22, 32] } }
+];
+var zoneIdx = 0;
+function curZone() { return ZONES[zoneIdx]; }
+/* Live palette, eased toward the active zone's palette every frame so
+   the arena melts from one depth to the next instead of snapping. */
+function clonePal(p) { var o = {}; for (var k in p) o[k] = (typeof p[k] === 'number') ? p[k] : p[k].slice(); return o; }
+var palCur = clonePal(ZONES[0].pal);
+function easePal(f) {
+  var tgt = ZONES[zoneIdx].pal;
+  for (var k in tgt) {
+    if (typeof tgt[k] === 'number') palCur[k] += (tgt[k] - palCur[k]) * f;
+    else for (var i = 0; i < 3; i++) palCur[k][i] += (tgt[k][i] - palCur[k][i]) * f;
+  }
+}
+function rgba(c, a) { return 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + a + ')'; }
+
 /* ================= SNAKE =================
    Body = trail of past head positions (points[0] is the head). Each
    step the head advances, a new point is pushed, and the tail is
@@ -540,12 +596,15 @@ Snake.prototype.head = function () { return this.points[0]; };
 Snake.prototype.radius = function () { return 9 + Math.min(15, this.len / 240); };
 Snake.prototype.speed = function () {
   var base = 150 - Math.min(38, this.len / 90);   /* big snakes cruise a touch slower */
-  return this.boosting ? base * 1.85 : base;
+  var zm = this.isPlayer ? curZone().speed : curZone().aiSpeed;   /* deeper zones run faster */
+  return (this.boosting ? base * 1.85 : base) * zm;
 };
 Snake.prototype.score = function () { return Math.floor(this.len / 8) + this.eaten; };
 Snake.prototype.step = function (dt) {
-  /* Turn toward target angle at a capped rate — tighter when small. */
-  var turnRate = 3.4 - Math.min(1.1, this.len / 2600);
+  /* Turn toward target angle at a capped rate — tighter when small.
+     Rates raised ~50% over v1 (Rich's playtest: turns felt too wide).
+     Still a rate cap, not a snap, so heading stays smooth — no jitter. */
+  var turnRate = 5.1 - Math.min(1.6, this.len / 2400);
   var d = angDiff(this.targetAngle, this.angle);
   var maxTurn = turnRate * dt;
   this.angle += clamp(d, -maxTurn, maxTurn);
@@ -602,7 +661,7 @@ function aiThink(s, dt, world) {
     b.lastFoodD = best ? bestD : 0;
     /* --- maybe pick a victim to cut off --- */
     b.victim = null;
-    if (Math.random() < b.aggression) {
+    if (Math.random() < b.aggression * curZone().aggro) {
       for (var j = 0; j < world.snakes.length; j++) {
         var other = world.snakes[j];
         if (other === s || other.dead) continue;
@@ -665,6 +724,8 @@ var respawnQueue = [];         /* {t, skinIdx} — AI rivals return after dying 
 var floaters = [];             /* {x,y,text,t,color} world-space popups */
 var bubbles = [];              /* ambient rising bubbles (screen dressing) */
 var killMsg = '', killMsgT = 0;
+var zoneMsg = '', zoneMsgT = 0;   /* zone banner announcement */
+var aiExtra = 0;                  /* cycles skins for zone reinforcements */
 
 function makeOrb(x, y, value, hue, big) {
   return { x: x, y: y, v: value, hue: hue, r: big ? 7.5 : 3.6 + Math.random() * 2.2, ph: Math.random() * Math.PI * 2, big: !!big };
@@ -710,7 +771,23 @@ function newWorld() {
   respawnQueue = [];
   floaters = [];
   elapsed = 0;
+  zoneIdx = 0;
+  palCur = clonePal(ZONES[0].pal);
+  zoneMsg = ''; zoneMsgT = 0;
+  aiExtra = 0;
   camX = player.head().x; camY = player.head().y; camZoom = 1;
+}
+function advanceZone() {
+  zoneIdx++;
+  var z = curZone();
+  zoneMsg = 'ZONE ' + (zoneIdx + 1) + ' — ' + z.name;
+  zoneMsgT = 3.2;
+  /* Reinforcements: deeper water holds more rivals. New arrivals
+     swim in from the reef edge. */
+  var alive = 0, i;
+  for (i = 0; i < world.snakes.length; i++) if (!world.snakes[i].dead && !world.snakes[i].isPlayer) alive++;
+  for (i = alive; i < z.aiCount; i++) world.snakes.push(spawnAI(1 + (aiExtra++ % (SKINS.length - 1)), true));
+  AU.blip(130, 0.55, 0.08, 'sine');   /* a low swell as the deep takes you */
 }
 
 /* ================= INPUT ================= */
@@ -786,6 +863,9 @@ function stepGame(dt) {
   hubTick(dt);
   AU.tick(dt);
   if (killMsgT > 0) killMsgT -= dt;
+  if (zoneMsgT > 0) zoneMsgT -= dt;
+  /* Zone progression: growth drags you into deeper, faster water. */
+  if (zoneIdx < ZONES.length - 1 && player.score() >= ZONES[zoneIdx + 1].minScore) advanceZone();
   /* Respawn fallen rivals. */
   for (var r = respawnQueue.length - 1; r >= 0; r--) {
     respawnQueue[r].t -= dt;
@@ -849,7 +929,7 @@ function stepGame(dt) {
   world.snakes = world.snakes.filter(function (sn) { return !sn.dead || sn.isPlayer; });
   /* Floaters + bubbles. */
   for (i = floaters.length - 1; i >= 0; i--) { floaters[i].t += dt; floaters[i].y -= 26 * dt; if (floaters[i].t > 1.4) floaters.splice(i, 1); }
-  if (Math.random() < dt * 6) bubbles.push({ x: Math.random() * viewW, y: viewH + 12, r: 1.5 + Math.random() * 3.5, sp: 26 + Math.random() * 40 });
+  if (Math.random() < dt * (6 - zoneIdx * 1.6)) bubbles.push({ x: Math.random() * viewW, y: viewH + 12, r: 1.5 + Math.random() * 3.5, sp: 26 + Math.random() * 40 });
   for (i = bubbles.length - 1; i >= 0; i--) { bubbles[i].y -= bubbles[i].sp * dt; bubbles[i].x += Math.sin(elapsed * 2 + i) * 8 * dt; if (bubbles[i].y < -14) bubbles.splice(i, 1); }
   /* Camera: follow + ease out as you grow. */
   var ph = player.head();
@@ -864,19 +944,21 @@ function w2s(x, y) { return [(x - camX) * camZoom + viewW / 2, (y - camY) * camZ
 function render(now) {
   var t = now / 1000;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  /* Deep-water gradient. */
+  easePal(0.04);   /* melt the palette toward the active zone */
+  /* Deep-water gradient (zone palette). */
   var g = ctx.createLinearGradient(0, 0, 0, viewH);
-  g.addColorStop(0, '#0a3a5c'); g.addColorStop(0.45, '#062741'); g.addColorStop(1, '#020d1a');
+  g.addColorStop(0, rgba(palCur.g0, 1)); g.addColorStop(0.45, rgba(palCur.g1, 1)); g.addColorStop(1, rgba(palCur.g2, 1));
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, viewW, viewH);
-  /* Light rays from the surface, drifting slowly. */
+  /* Light rays from the surface, drifting slowly — they thin out
+     and warm as you sink into the Abyss. */
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (var r = 0; r < 5; r++) {
     var rx = ((r * 340 + Math.sin(t * 0.05 + r) * 60 - (camX * camZoom * 0.22) % 340) % (viewW + 340) + viewW + 340) % (viewW + 340) - 170;
     var rg = ctx.createLinearGradient(rx, 0, rx + 90, viewH);
-    rg.addColorStop(0, 'rgba(120,220,255,0.055)');
-    rg.addColorStop(1, 'rgba(120,220,255,0)');
+    rg.addColorStop(0, rgba(palCur.ray, palCur.rayA));
+    rg.addColorStop(1, rgba(palCur.ray, 0));
     ctx.fillStyle = rg;
     ctx.beginPath();
     ctx.moveTo(rx, 0); ctx.lineTo(rx + 54, 0); ctx.lineTo(rx + 150, viewH); ctx.lineTo(rx + 40, viewH);
@@ -927,22 +1009,22 @@ function drawReefWall(vx0, vy0, vx1, vy1) {
   }
   ctx.save();
   /* The void outside the arena. */
-  ctx.fillStyle = '#010409';
+  ctx.fillStyle = rgba(palCur.void, 1);
   var tl = w2s(0, 0), br = w2s(WORLD, WORLD);
   if (tl[0] > 0) ctx.fillRect(0, 0, tl[0], viewH);
   if (br[0] < viewW) ctx.fillRect(br[0], 0, viewW - br[0], viewH);
   if (tl[1] > 0) ctx.fillRect(0, 0, viewW, tl[1]);
   if (br[1] < viewH) ctx.fillRect(0, br[1], viewW, viewH - br[1]);
   /* Rocky band. */
-  ctx.strokeStyle = '#0d2233';
+  ctx.strokeStyle = rgba(palCur.rock, 1);
   ctx.lineWidth = WALL * 2 * camZoom;
   ctx.strokeRect(tl[0], tl[1], (WORLD) * camZoom, (WORLD) * camZoom);
-  ctx.strokeStyle = 'rgba(70,190,190,0.5)';
+  ctx.strokeStyle = rgba(palCur.line, 0.5);
   ctx.lineWidth = 2.5;
   ctx.strokeRect(tl[0], tl[1], WORLD * camZoom, WORLD * camZoom);
   /* Coral speckles along the band (deterministic). */
   var rnd = mulberry(777);
-  ctx.fillStyle = 'rgba(255,127,160,0.5)';
+  ctx.fillStyle = rgba(palCur.speck, 0.5);
   for (var i = 0; i < 130; i++) {
     var side = i % 4, u = rnd() * WORLD;
     var x = side === 0 ? u : side === 1 ? u : side === 2 ? 0 : WORLD;
@@ -961,13 +1043,13 @@ function drawDecor(t, vx0, vy0, vx1, vy1) {
     ctx.save();
     ctx.translate(p[0], p[1]);
     if (d.kind === 'rock') {
-      ctx.fillStyle = 'rgba(6,24,38,0.85)';
+      ctx.fillStyle = rgba(palCur.drock, 0.85);
       ctx.beginPath();
       ctx.ellipse(0, 0, 30 * s, 17 * s, 0.4, 0, Math.PI * 2);
       ctx.ellipse(-16 * s, 5 * s, 17 * s, 11 * s, -0.3, 0, Math.PI * 2);
       ctx.fill();
     } else if (d.kind === 'coral') {
-      ctx.strokeStyle = d.hue < 0.5 ? 'rgba(146,64,110,0.55)' : 'rgba(64,110,146,0.55)';
+      ctx.strokeStyle = rgba(d.hue < 0.5 ? palCur.coralA : palCur.coralB, 0.55);
       ctx.lineWidth = 3.4 * s;
       ctx.lineCap = 'round';
       for (var bIdx = -1; bIdx <= 1; bIdx++) {
@@ -977,7 +1059,7 @@ function drawDecor(t, vx0, vy0, vx1, vy1) {
         ctx.stroke();
       }
     } else { /* seaweed */
-      ctx.strokeStyle = 'rgba(28,110,80,0.6)';
+      ctx.strokeStyle = rgba(palCur.weed, 0.6);
       ctx.lineWidth = 3 * s;
       ctx.lineCap = 'round';
       for (var wIdx = 0; wIdx < 3; wIdx++) {
@@ -1105,17 +1187,26 @@ function drawMinimap() {
 
 /* ================= HUD / FLOW ================= */
 var el = function (id) { return document.getElementById(id); };
-var hudLen = el('hudLen'), hudScore = el('hudScore'), hudBest = el('hudBest');
+var hudLen = el('hudLen'), hudScore = el('hudScore'), hudBest = el('hudBest'), hudZone = el('hudZone');
 var leaderRows = el('leaderRows'), killfeedEl = el('killfeed');
+var zoneBannerEl = el('zoneBanner'), zoneBannerTitle = el('zoneBannerTitle'), zoneBannerSub = el('zoneBannerSub');
 var hudTickT = 0;
 function updateHUD(dt) {
   hudTickT -= dt;
   killfeedEl.textContent = killMsgT > 0 ? killMsg : '';
+  if (zoneMsgT > 0) {
+    zoneBannerTitle.textContent = zoneMsg;
+    zoneBannerSub.textContent = curZone().tag;
+    zoneBannerEl.classList.add('show');
+  } else {
+    zoneBannerEl.classList.remove('show');
+  }
   if (hudTickT > 0) return;
   hudTickT = 0.2;
   hudLen.textContent = fmt(player.len);
   hudScore.textContent = fmt(player.score());
   hudBest.textContent = fmt(Math.max(best, player.score()));
+  hudZone.textContent = (zoneIdx + 1) + ' · ' + curZone().name;
   var ranked = world.snakes.filter(function (s) { return !s.dead; }).sort(function (a, b) { return b.len - a.len; }).slice(0, 5);
   var html = '';
   for (var i = 0; i < ranked.length; i++) {
@@ -1128,6 +1219,8 @@ function updateHUD(dt) {
 function startGame() {
   AU.init();
   newWorld();
+  zoneMsg = 'ZONE 1 — ' + ZONES[0].name;
+  zoneMsgT = 2.4;
   state = 'playing';
   paused = false;
   el('menu').classList.add('hidden');
@@ -1148,6 +1241,7 @@ function gameOver() {
   el('finalLen').textContent = fmt(player.len);
   el('finalKills').textContent = fmt(player.kills);
   el('overTitle').textContent = player.kills >= 3 ? 'APEX OF THE REEF' : 'THE REEF CLAIMS YOU';
+  el('overSub').textContent = 'Your snake bursts into plankton for the next hungry mouth. You reached ' + curZone().name + ' — Zone ' + (zoneIdx + 1) + ' of 3.';
   el('overBest').innerHTML = isBest ? '⭐ <b>New best!</b>' : '🏆 Best: <b>' + fmt(best) + ' pts</b>';
   el('over').classList.remove('hidden');
   trkGameOver(sc, fmt(sc) + ' pts');   /* also fires the Top-10 name prompt when the run qualifies */

@@ -30,6 +30,16 @@ Play it live (with its sister games) at
 - 🤖 Rival snakes are AI — they eat, grow, boost, fight each other, and
   come back for more. The arena leaders board (top right) tracks who's
   biggest right now.
+- 🌑 **Three zones, one reef.** Growth drags you deeper — the whole arena
+  transforms around you:
+  - **Zone 1 · The Shallows** (start) — sunlit water, base speed, 7 rivals.
+  - **Zone 2 · The Open Deep** (score 150) — deeper blue, everything swims
+    ~15% faster, 9 rivals, and they hunt harder.
+  - **Zone 3 · The Abyss** (score 400) — near-black water with ember-red
+    reef accents, ~30% faster, 11 rivals at their most aggressive.
+  Your current zone rides in the HUD; a banner announces each descent.
+  Steering is tuned tight — a sharp, narrow turn radius that still holds
+  steady at full boost.
 
 ## Controls
 
@@ -43,9 +53,10 @@ Play it live (with its sister games) at
 
 ## Tech
 
-- One self-contained `index.html` (~55 KB). Canvas rendering with a
+- One self-contained `index.html` (~58 KB). Canvas rendering with a
   camera that eases out as you grow, seeded reef decor, light rays,
-  bubbles, and a live minimap.
+  bubbles, and a live minimap. Zone changes ease the whole color palette
+  from one depth to the next — no loading, no separate maps.
 - Sound is 100% synthesized WebAudio — a soft underwater pad and gentle
   bubble blips. No audio files, nothing bass-heavy.
 - Snakes (player and AI alike) are one class with swappable "brains" —
