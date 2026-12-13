@@ -126,6 +126,7 @@
   }
   .card h1 .sub{display:block; font-size:12px; letter-spacing:.34em; color:var(--dim); -webkit-text-fill-color:var(--dim); margin-top:8px;}
   .card h2{font-size:30px; letter-spacing:.05em; color:var(--ink);}
+  .brandline{color:var(--gold); font-size:11px; font-weight:700; letter-spacing:.32em; margin-top:12px;}
   .tagline{color:var(--dim); font-size:14px; margin:12px 0 4px; line-height:1.5;}
   .howto{
     text-align:left; margin:16px auto 4px; max-width:400px; font-size:13.5px;
@@ -178,17 +179,20 @@
 <div id="menu" class="overlay">
   <div class="card">
     <h1>SEA SNAKE<span class="sub">GROW LONG · RULE THE REEF</span></h1>
+    <p class="brandline">A SENSICODE99 ORIGINAL</p>
     <p class="tagline">Pilot a glowing sea snake through a deep-ocean reef. Eat plankton, grow enormous — and coil-trap your rivals.</p>
     <ul class="howto">
       <li>🌀 <b>Steer</b> with your mouse, WASD / arrow keys, or by dragging on touch.</li>
       <li>⚡ <b>Boost</b> with SPACE, mouse hold, or the BOOST button — it burns a little length.</li>
       <li>🫧 Eat <b>glowing plankton</b> to grow. Fallen snakes burst into a feast.</li>
       <li>🌑 Growth drags you deeper: <b>The Shallows → The Open Deep → The Abyss</b> — each zone is faster, darker, and meaner.</li>
+      <li>👹 And in the Abyss, something enormous stirs: the <b>Jersey Devil</b>. Fell it — if you can — and feast on its hide.</li>
       <li>💀 If your <b>head</b> hits another snake's body — or the reef wall — you're done. Trick rivals into hitting <b>yours</b>.</li>
     </ul>
     <button id="playBtn" class="bigbtn">▶ &nbsp;DIVE IN</button>
     <p class="bestline" id="menuMp">⚪ Solo — bots (connecting to the live reef…)</p>
     <p class="bestline" id="menuBest"></p>
+    <p class="bestline" style="opacity:.7">Made on the Jersey Shore 🌊</p>
   </div>
 </div>
 
@@ -203,6 +207,7 @@
     </div>
     <p class="bestline" id="overBest"></p>
     <button id="againBtn" class="bigbtn">↻ &nbsp;SWIM AGAIN</button>
+    <p class="bestline" style="opacity:.55; font-size:11px; letter-spacing:.14em;">A SENSICODE99 ORIGINAL · MADE ON THE JERSEY SHORE 🌊</p>
   </div>
 </div>
 
@@ -503,7 +508,10 @@ window.addEventListener('resize', resize);
 resize();
 
 var SKINS = [
-  { name: 'YOU',        body: '#2fe8b0', belly: '#baffdf', glow: 'rgba(47,232,176,' },
+  /* Slot 0 is the local player's SIGNATURE skin — Sensi purple with
+     gold accents, so Rich's snake is recognisable in any reef. In the
+     live reef it travels as skin id 'sensi' (see skinColorsFor). */
+  { name: 'YOU',        sensi: true, body: '#9146FF', belly: '#ffd94d', glow: 'rgba(145,70,255,' },
   { name: 'CORAL',      body: '#ff7a6b', belly: '#ffd2c9', glow: 'rgba(255,122,107,' },
   { name: 'VOLT',       body: '#ffd94d', belly: '#fff3b0', glow: 'rgba(255,217,77,' },
   { name: 'ORCHID',     body: '#c07dff', belly: '#ecd9ff', glow: 'rgba(192,125,255,' },
@@ -512,7 +520,20 @@ var SKINS = [
   { name: 'MINTY',      body: '#7dffce', belly: '#dcfff1', glow: 'rgba(125,255,206,' },
   { name: 'BUBBLEGUM',  body: '#ff8fd1', belly: '#ffdff2', glow: 'rgba(255,143,209,' }
 ];
-var AI_NAMES = ['CORAL', 'VOLT', 'ORCHID', 'LAGOON', 'PEACH', 'MINTY', 'BUBBLEGUM', 'KELP', 'TIDEPOOL', 'BRINE'];
+/* The local roster: Jersey Shore / boardwalk rivals. Names rotate
+   independently of skin colour, so all 11 swim in the reef. */
+var AI_NAMES = ['TRAMCAR', 'BOARDWALK BOB', 'CAPE MAY RAY', 'WILDWOOD WILLY', 'SALTWATER SAM', 'FUNNEL CAKE', 'CURLY FRY', 'THE WATCHER', 'TAFFY', 'PIER PRESSURE', 'SHORE THING'];
+/* The Jersey Devil — a rare oversized boss that haunts the Abyss. */
+var DEVIL_SKIN = { name: '👹 Jersey Devil', devil: true, body: '#a51226', belly: '#1c0207', glow: 'rgba(255,45,60,' };
+/* Resolve any skin id the live reef can send (a SKINS slot number, or
+   the string ids 'sensi' / 'devil') to render colours + flags. */
+function skinColorsFor(val) {
+  if (val === 'sensi') return { body: '#9146FF', belly: '#ffd94d', glow: 'rgba(145,70,255,', sensi: true };
+  if (val === 'devil') return { body: DEVIL_SKIN.body, belly: DEVIL_SKIN.belly, glow: DEVIL_SKIN.glow, devil: true };
+  var b = SKINS[(((typeof val === 'number' ? val : 1) % SKINS.length) + SKINS.length) % SKINS.length];
+  return { body: b.body, belly: b.belly, glow: b.glow, sensi: !!b.sensi, devil: !!b.devil };
+}
+function dispName(s) { return s.name || s.skin.name; }
 
 /* Decor: seeded reef silhouettes + seaweed, drawn only when on screen. */
 var decor = [];
@@ -574,6 +595,9 @@ function rgba(c, a) { return 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[
 var POINT_SPACING = 4;
 function Snake(x, y, angle, skin, isPlayer, brain) {
   this.skin = skin;
+  this.name = null;                   /* display-name override (Jersey roster); falls back to skin.name */
+  this.nameIdx = -1;
+  this.devil = false;                 /* true only for the Jersey Devil boss */
   this.isPlayer = !!isPlayer;
   this.brain = brain || null;         /* AI state, null for the human */
   this.angle = angle;
@@ -727,7 +751,11 @@ var floaters = [];             /* {x,y,text,t,color} world-space popups */
 var bubbles = [];              /* ambient rising bubbles (screen dressing) */
 var killMsg = '', killMsgT = 0;
 var zoneMsg = '', zoneMsgT = 0;   /* zone banner announcement */
+var zoneMsgSub = '';              /* banner sub-line override (Devil announcements); '' = zone tagline */
 var aiExtra = 0;                  /* cycles skins for zone reinforcements */
+var aiNameSeq = 0;                /* cycles the Jersey roster names */
+var devilRef = null;              /* the living Jersey Devil (solo), or null */
+var devilT = 14;                  /* seconds until the Devil stirs in the Abyss */
 
 function makeOrb(x, y, value, hue, big) {
   return { x: x, y: y, v: value, hue: hue, r: big ? 7.5 : 3.6 + Math.random() * 2.2, ph: Math.random() * Math.PI * 2, big: !!big };
@@ -751,7 +779,7 @@ function burstSnake(s) {
     world.orbs.push(makeOrb(p.x + (Math.random() - 0.5) * 14, p.y + (Math.random() - 0.5) * 14, 9 + Math.random() * 6, s.skin === SKINS[0] ? 168 : 45, Math.random() < 0.12));
   }
 }
-function spawnAI(skinIdx, atEdge) {
+function spawnAI(skinIdx, atEdge, nameIdx) {
   var m = 260;
   var x = atEdge ? (Math.random() < 0.5 ? m : WORLD - m) : m + Math.random() * (WORLD - 2 * m);
   var y = atEdge ? m + Math.random() * (WORLD - 2 * m) : m + Math.random() * (WORLD - 2 * m);
@@ -762,7 +790,31 @@ function spawnAI(skinIdx, atEdge) {
   });
   s.targetLen = START_LEN * (0.8 + Math.random() * 1.7);   /* rivals come in all sizes */
   s.len = s.targetLen;
+  /* Jersey roster names rotate on their own cycle (respawns keep theirs). */
+  s.nameIdx = (typeof nameIdx === 'number') ? nameIdx : aiNameSeq++;
+  s.name = AI_NAMES[s.nameIdx % AI_NAMES.length];
   return s;
+}
+function spawnDevil() {
+  /* The Jersey Devil: oversized, dark red on black, and it hunts.
+     Swims in from the reef edge like the zone reinforcements do. */
+  var m = 300;
+  var x = Math.random() < 0.5 ? m : WORLD - m;
+  var y = m + Math.random() * (WORLD - 2 * m);
+  var ang = Math.atan2(WORLD / 2 - y, WORLD / 2 - x) + (Math.random() - 0.5);
+  var skin = { name: DEVIL_SKIN.name, devil: true, body: DEVIL_SKIN.body, belly: DEVIL_SKIN.belly, glow: DEVIL_SKIN.glow };
+  var s = new Snake(x, y, ang, skin, false, {
+    thinkT: 0.1, food: null, lastFoodD: 0, victim: null, aggression: 0.95
+  });
+  s.devil = true;
+  s.targetLen = START_LEN * 6;   /* enormous — a moving wall of dark red */
+  s.len = s.targetLen;
+  world.snakes.push(s);
+  devilRef = s;
+  zoneMsg = '👹 THE JERSEY DEVIL STIRS…';
+  zoneMsgSub = 'Something enormous hunts the Abyss. Fell it, and feast.';
+  zoneMsgT = 3.2;
+  AU.blip(90, 0.7, 0.09, 'sawtooth');
 }
 function newWorld() {
   world = { orbs: [], snakes: [] };
@@ -786,14 +838,20 @@ function newWorld() {
   zoneIdx = 0;
   palCur = clonePal(ZONES[0].pal);
   zoneMsg = ''; zoneMsgT = 0;
+  zoneMsgSub = '';
   aiExtra = 0;
+  aiNameSeq = 0;
+  devilRef = null;
+  devilT = 14;
   camX = player.head().x; camY = player.head().y; camZoom = 1;
 }
 function advanceZone() {
   zoneIdx++;
   var z = curZone();
   zoneMsg = 'ZONE ' + (zoneIdx + 1) + ' — ' + z.name;
+  zoneMsgSub = '';
   zoneMsgT = 3.2;
+  if (zoneIdx === 2) devilT = 10 + Math.random() * 8;   /* the Devil stirs soon after you reach the Abyss */
   /* Reinforcements: deeper water holds more rivals. New arrivals
      swim in from the reef edge. (Solo only — in the live reef the
      server owns the population; zones stay a per-player ladder.) */
@@ -868,15 +926,36 @@ function killSnake(s, killer) {
     return;
   }
   burstSnake(s);
+  if (s.devil) {
+    /* The Devil's hide is worth a feast ON TOP of the normal burst:
+       a trail of big, rich orbs along the whole body. It does not
+       join the respawn queue — it returns on its own dark schedule. */
+    devilRef = null;
+    devilT = 45 + Math.random() * 30;
+    for (var di = 0; di < s.points.length && di < 400; di += 8) {
+      if (world.orbs.length >= ORB_HARD_CAP) break;
+      var dp = s.points[di];
+      world.orbs.push(makeOrb(dp.x + (Math.random() - 0.5) * 30, dp.y + (Math.random() - 0.5) * 30, 14 + Math.random() * 10, 45, true));
+    }
+    if (killer && killer.isPlayer) {
+      killMsg = '👹 You felled the JERSEY DEVIL!';
+      floaters.push({ x: s.head().x, y: s.head().y, text: 'DEVIL DOWN!', t: 0, color: '#ff5d73' });
+    } else if (!s.isPlayer) {
+      killMsg = '👹 The Jersey Devil burst upon the reef!';
+    }
+    killMsgT = 3;
+  }
   if (killer && killer.isPlayer && !s.isPlayer) {
     player.kills++;
-    killMsg = '💥 You coiled ' + s.skin.name + ' into the reef!';
+    if (!s.devil) {
+      killMsg = '💥 You coiled ' + dispName(s) + ' into the reef!';
+      floaters.push({ x: s.head().x, y: s.head().y, text: '+KILL', t: 0, color: '#ffd94d' });
+    }
     killMsgT = 2.6;
-    floaters.push({ x: s.head().x, y: s.head().y, text: '+KILL', t: 0, color: '#ffd94d' });
     AU.blip(240, 0.3, 0.07, 'triangle');
   }
   if (s.isPlayer) { AU.die(); gameOver(); }
-  else respawnQueue.push({ t: 2.5, skinIdx: SKINS.indexOf(s.skin) });
+  else if (!s.devil) respawnQueue.push({ t: 2.5, skinIdx: SKINS.indexOf(s.skin), nameIdx: s.nameIdx });
 }
 function stepGame(dt) {
   elapsed += dt;
@@ -889,7 +968,13 @@ function stepGame(dt) {
   /* Respawn fallen rivals. */
   for (var r = respawnQueue.length - 1; r >= 0; r--) {
     respawnQueue[r].t -= dt;
-    if (respawnQueue[r].t <= 0) { world.snakes.push(spawnAI(respawnQueue[r].skinIdx, true)); respawnQueue.splice(r, 1); }
+    if (respawnQueue[r].t <= 0) { world.snakes.push(spawnAI(respawnQueue[r].skinIdx, true, respawnQueue[r].nameIdx)); respawnQueue.splice(r, 1); }
+  }
+  /* The Jersey Devil haunts the Abyss (solo reef — in the live reef
+     the server keeps its own Devil). Occasionally, never on cue. */
+  if (!MP.live && zoneIdx === 2) {
+    if (devilRef && devilRef.dead) devilRef = null;
+    if (!devilRef) { devilT -= dt; if (devilT <= 0) spawnDevil(); }
   }
   /* Brains, then bodies. */
   var i, s;
@@ -1170,8 +1255,39 @@ function drawSnake(s, t) {
   ctx.beginPath(); ctx.arc(hp[0], hp[1], hr, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = s.skin.belly;
   ctx.beginPath(); ctx.arc(hp[0], hp[1], hr * 0.62, 0, Math.PI * 2); ctx.fill();
-  /* Eyes, looking along the heading. */
   var ca = Math.cos(s.angle), sa = Math.sin(s.angle);
+  /* Signature marking: the Sensi snake wears a gold ring and a purple
+     diamond crest — visible on the local player AND on his snake as
+     seen by everyone else in the live reef. */
+  if (s.skin.sensi) {
+    ctx.strokeStyle = '#ffd94d';
+    ctx.lineWidth = Math.max(1.6, hr * 0.15);
+    ctx.beginPath(); ctx.arc(hp[0], hp[1], hr * 0.97, 0, Math.PI * 2); ctx.stroke();
+    ctx.save();
+    ctx.translate(hp[0], hp[1]);
+    ctx.rotate(s.angle);
+    ctx.fillStyle = '#9146FF';
+    ctx.beginPath();
+    ctx.moveTo(hr * 0.30, 0); ctx.lineTo(0, hr * 0.20); ctx.lineTo(-hr * 0.30, 0); ctx.lineTo(0, -hr * 0.20);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  /* The Devil gets horns. */
+  if (s.skin.devil) {
+    ctx.fillStyle = '#1c0207';
+    for (var hn = -1; hn <= 1; hn += 2) {
+      var hx = hp[0] + (-sa) * hn * hr * 0.72 - ca * hr * 0.30;
+      var hy = hp[1] + ca * hn * hr * 0.72 - sa * hr * 0.30;
+      var tx = hp[0] + (-sa) * hn * hr * 1.05 - ca * hr * 0.85;
+      var ty = hp[1] + ca * hn * hr * 1.05 - sa * hr * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(hx + ca * hr * 0.28, hy + sa * hr * 0.28);
+      ctx.lineTo(hx - ca * hr * 0.28, hy - sa * hr * 0.28);
+      ctx.lineTo(tx, ty);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  /* Eyes, looking along the heading. */
   var ex = -sa, ey = ca;   /* perpendicular */
   for (var e = -1; e <= 1; e += 2) {
     var eyeX = hp[0] + (ca * hr * 0.34 + ex * e * hr * 0.46);
@@ -1192,7 +1308,7 @@ function drawSnake(s, t) {
     ctx.font = '700 ' + Math.max(10, 11 * camZoom + 2) + 'px Verdana, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(232,246,255,0.75)';
-    ctx.fillText(s.skin.name, hp[0], hp[1] - hr - 7);
+    ctx.fillText(dispName(s), hp[0], hp[1] - hr - 7);
   }
   ctx.restore();
 }
@@ -1250,7 +1366,7 @@ function updateHUD(dt) {
   killfeedEl.textContent = killMsgT > 0 ? killMsg : '';
   if (zoneMsgT > 0) {
     zoneBannerTitle.textContent = zoneMsg;
-    zoneBannerSub.textContent = curZone().tag;
+    zoneBannerSub.textContent = zoneMsgSub || curZone().tag;
     zoneBannerEl.classList.add('show');
   } else {
     zoneBannerEl.classList.remove('show');
@@ -1268,7 +1384,7 @@ function updateHUD(dt) {
   for (var i = 0; i < ranked.length; i++) {
     var s = ranked[i];
     html += '<div class="row' + (s.isPlayer ? ' me' : '') + '"><span class="dot" style="background:' + s.skin.body + ';color:' + s.skin.body + '"></span>' +
-      (i + 1) + '. ' + (s.isPlayer ? 'YOU' : s.skin.name) + '<span class="len">' + fmt(s.len) + '</span></div>';
+      (i + 1) + '. ' + (s.isPlayer ? 'YOU' : dispName(s)) + '<span class="len">' + fmt(s.len) + '</span></div>';
   }
   leaderRows.innerHTML = html;
 }
@@ -1398,7 +1514,7 @@ var MP = {
         self.refreshStatus();
       }
     }, 3000);
-    ws.onopen = function () { self.send({ t: 'hello', name: self.name }); };
+    ws.onopen = function () { self.send({ t: 'hello', name: self.name, skin: 'sensi' }); };
     ws.onmessage = function (ev) {
       var msg;
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
@@ -1439,9 +1555,10 @@ var MP = {
           if (r) {
             r.dead = !list[i].alive;
             if (list[i].name) r.skin.name = list[i].name;
-            if (typeof list[i].skin === 'number') {
-              var b = SKINS[((list[i].skin % SKINS.length) + SKINS.length) % SKINS.length];
+            if (list[i].skin !== undefined && list[i].skin !== null) {
+              var b = skinColorsFor(list[i].skin);
               r.skin.body = b.body; r.skin.belly = b.belly; r.skin.glow = b.glow;
+              r.skin.sensi = !!b.sensi; r.skin.devil = !!b.devil;
             }
           }
         }
@@ -1464,6 +1581,11 @@ var MP = {
         rem.score = msg.score || 0;
         rem.zone = msg.zone || 0;
         rem.boosting = !!msg.boost;
+        if (msg.skin === 'sensi' || msg.skin === 'devil') {
+          var sc = skinColorsFor(msg.skin);
+          rem.skin.body = sc.body; rem.skin.belly = sc.belly; rem.skin.glow = sc.glow;
+          rem.skin.sensi = !!sc.sensi; rem.skin.devil = !!sc.devil;
+        }
         if (Array.isArray(msg.pts) && msg.pts.length >= 2) {
           var tgt = [];
           for (var p = 0; p + 1 < msg.pts.length; p += 2) tgt.push({ x: msg.pts[p], y: msg.pts[p + 1] });
@@ -1497,9 +1619,10 @@ var MP = {
       }
     }
   },
-  makeRemote: function (id, name, skinIdx) {
-    var base = SKINS[((skinIdx || 1) % SKINS.length + SKINS.length) % SKINS.length];
-    var skin = { name: name || base.name, body: base.body, belly: base.belly, glow: base.glow };
+  makeRemote: function (id, name, skinVal) {
+    var base = skinColorsFor(skinVal === undefined || skinVal === null ? 1 : skinVal);
+    var baseName = (skinVal === 'devil') ? DEVIL_SKIN.name : (SKINS[((typeof skinVal === 'number' ? skinVal : 1) % SKINS.length + SKINS.length) % SKINS.length]).name;
+    var skin = { name: name || baseName, body: base.body, belly: base.belly, glow: base.glow, sensi: !!base.sensi, devil: !!base.devil };
     return {
       id: id, remote: true, isPlayer: false, dead: false,
       skin: skin, len: START_LEN, angle: 0, boosting: false, zone: 0, score: 0,
@@ -1564,7 +1687,7 @@ var MP = {
     this.send({
       t: 'state', x: Math.round(h.x), y: Math.round(h.y), a: player.angle,
       len: Math.round(player.targetLen), score: player.score(), zone: zoneIdx,
-      boost: player.boosting, pts: pts
+      boost: player.boosting, pts: pts, skin: 'sensi'   /* the signature skin — the reef knows Rich's snake */
     });
   }
 };
