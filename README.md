@@ -1,0 +1,64 @@
+![Sea Snake](assets/banner.svg)
+
+**▶ [Play free](https://games.sensicode99.com/sea-snake/)** · 📱 Mobile ready · [MIT License](LICENSE) · [All SensiCode99 games](https://games.sensicode99.com)
+
+# 🐍 Sea Snake
+
+**Grow long. Rule the reef.**
+
+An original deep-sea arena game in a single HTML file — vanilla JavaScript +
+canvas, zero dependencies, zero external assets. Pilot a glowing sea snake
+through a reef full of rival snakes: eat plankton, grow enormous, and
+coil-trap your rivals into your body. No downloads, no sign-ups: just open
+`index.html` in a browser and swim.
+
+Play it live (with its sister games) at
+**[games.sensicode99.com](https://games.sensicode99.com)**
+
+## How to play
+
+- 🌀 **Steer** your snake through the arena. The camera follows you; the
+  minimap (bottom right) shows the whole reef.
+- 🫧 Eat **glowing plankton** to grow longer and raise your score
+  (score = length + plankton eaten).
+- ⚡ **Boost** for a burst of speed — it slowly burns length, and sheds
+  little orbs behind you, so boost with intent.
+- 💀 If your **head** touches another snake's body — or the reef wall —
+  your run ends and you burst into a feast of orbs.
+- 🪤 The trick is the trap: cut rivals off and let *their* heads find
+  *your* body, then harvest everything they drop.
+- 🤖 Rival snakes are AI — they eat, grow, boost, fight each other, and
+  come back for more. The arena leaders board (top right) tracks who's
+  biggest right now.
+
+## Controls
+
+| Action | Desktop | Mobile |
+|---|---|---|
+| Steer | Mouse, WASD, or arrow keys | Drag on the screen |
+| Boost | Hold SPACE / SHIFT, or hold mouse button | Hold the BOOST button |
+| Start / restart | Enter, or click the button | Tap the button |
+| Pause | P | Pause button |
+| Mute | M | 🔊 button |
+
+## Tech
+
+- One self-contained `index.html` (~55 KB). Canvas rendering with a
+  camera that eases out as you grow, seeded reef decor, light rays,
+  bubbles, and a live minimap.
+- Sound is 100% synthesized WebAudio — a soft underwater pad and gentle
+  bubble blips. No audio files, nothing bass-heavy.
+- Snakes (player and AI alike) are one class with swappable "brains" —
+  human input or AI steering — and simulation/render are separate passes.
+  Sea Snake is the studio's intended first multiplayer testbed; that
+  structure is deliberate.
+- Plays and times are counted anonymously — no accounts, no tracking.
+  Leaderboard names are typed in by the players themselves.
+- Works on desktop and mobile (touch steer + boost button, responsive
+  full-screen canvas), and fully offline from `file://` — the stats
+  tracker is fire-and-forget and never blocks the game.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Fork it, remix it, grow a longer snake.
+Built something better with your AI? Open a pull request.
