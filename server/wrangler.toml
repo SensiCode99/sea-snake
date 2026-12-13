@@ -1,0 +1,15 @@
+# Sea Snake — live multiplayer room (Cloudflare Worker + Durable Object)
+# Deploy: see DEPLOY.md in this folder.
+name = "sea-snake-live"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# One Durable Object class = one arena room. The Worker always routes
+# to the single instance named "reef-1" (see src/index.js).
+[durable_objects]
+bindings = [{ name = "ARENA", class_name = "ReefRoom" }]
+
+# SQLite-backed Durable Objects (required on the Workers Free plan).
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ReefRoom"]
