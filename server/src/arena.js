@@ -22,6 +22,13 @@
      TARGET_POP snakes. A human joining past the target retires a
      bot (it bursts into orbs — free lunch); a human leaving is
      backfilled by a fresh bot after BACKFILL_MS.
+   - The reef LOOPS (toroidal world): there is no wall and no wall
+     death. Swimming off one edge brings a snake back in on the
+     opposite side. All positions on the wire are canonical
+     (wrapped into [0, WORLD)); internally, bot heads/trails run
+     unrolled so a seam crossing is continuous, and every distance
+     that matters (speed sanity, eat proximity, bot steering) is
+     measured the short way around via tdelta/tdist2.
    ===================================================================== */
 
 const WORLD = 4200;            /* same arena as the client */
@@ -47,7 +54,12 @@ const DEVIL_NAME = '👹 Jersey Devil';
 const DEVIL_LEN = START_LEN * 5;   /* the biggest thing in the reef */
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
-function dist2(ax, ay, bx, by) { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+/* Looping-world helpers: wrap a coordinate into [0, WORLD), take the
+   shortest signed delta between two coordinates (in [-WORLD/2, WORLD/2]),
+   and measure distance² the short way around the seam. */
+function wrap(v) { return ((v % WORLD) + WORLD) % WORLD; }
+function tdelta(a, b) { let d = (a - b) % WORLD; if (d > WORLD / 2) d -= WORLD; if (d < -WORLD / 2) d += WORLD; return d; }
+function tdist2(ax, ay, bx, by) { const dx = tdelta(ax, bx), dy = tdelta(ay, by); return dx * dx + dy * dy; }
 function angDiff(a, b) { let d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
 function isNum(n) { return typeof n === 'number' && isFinite(n); }
 function cleanName(name) {
@@ -77,8 +89,8 @@ class Arena {
     const id = this.nextOrbId++;
     const orb = {
       id,
-      x: isNum(x) ? clamp(x, WALL + 8, WORLD - WALL - 8) : WALL + 40 + Math.random() * (WORLD - 2 * (WALL + 40)),
-      y: isNum(y) ? clamp(y, WALL + 8, WORLD - WALL - 8) : WALL + 40 + Math.random() * (WORLD - 2 * (WALL + 40)),
+      x: isNum(x) ? wrap(x) : WALL + 40 + Math.random() * (WORLD - 2 * (WALL + 40)),
+      y: isNum(y) ? wrap(y) : WALL + 40 + Math.random() * (WORLD - 2 * (WALL + 40)),
       v: isNum(v) ? clamp(v, 1, 40) : 6 + Math.random() * 5,
       hue: isNum(hue) ? hue : [168, 195, 320, 45, 120][Math.floor(Math.random() * 5)],
       big: !!big
@@ -243,12 +255,15 @@ class Arena {
       case 'state': {
         if (!isNum(msg.x) || !isNum(msg.y) || !isNum(msg.a)) return;
         const dt = Math.max(0.001, (this.now - snake.lastSeen) / 1000);
-        /* Speed sanity: clamp the claimed head to a reachable point. */
+        /* Speed sanity: clamp the claimed head to a reachable point.
+           The displacement is measured the short way around the seam,
+           so an honest edge crossing (head wraps from x≈WORLD to x≈0)
+           is a few units of travel, not a 4,200-unit "teleport". */
         const maxD = MAX_SPEED * dt + 40;
-        const dx = msg.x - snake.x, dy = msg.y - snake.y;
+        const dx = tdelta(msg.x, snake.x), dy = tdelta(msg.y, snake.y);
         const d = Math.hypot(dx, dy);
         if (d > maxD && d > 0) { msg.x = snake.x + dx / d * maxD; msg.y = snake.y + dy / d * maxD; }
-        snake.x = clamp(msg.x, 0, WORLD); snake.y = clamp(msg.y, 0, WORLD);
+        snake.x = wrap(msg.x); snake.y = wrap(msg.y);
         snake.angle = msg.a;
         /* Growth sanity: length can only grow so fast. */
         if (isNum(msg.len)) {
@@ -264,7 +279,7 @@ class Arena {
           const pts = [];
           for (let i = 0; i < msg.pts.length && pts.length < 130; i += 2) {
             const px = msg.pts[i], py = msg.pts[i + 1];
-            if (isNum(px) && isNum(py)) pts.push([Math.round(clamp(px, 0, WORLD)), Math.round(clamp(py, 0, WORLD))]);
+            if (isNum(px) && isNum(py)) pts.push([Math.round(wrap(px)), Math.round(wrap(py))]);
           }
           if (pts.length) snake.pts = pts;
         }
@@ -282,8 +297,10 @@ class Arena {
         if (!isNum(msg.orb)) return;
         const orb = this.orbs.get(msg.orb);
         if (!orb) return;   /* already eaten by someone else — first claim wins */
-        /* Loose proximity sanity: the head should be near the orb. */
-        if (dist2(snake.x, snake.y, orb.x, orb.y) > 260 * 260) return;
+        /* Loose proximity sanity: the head should be near the orb —
+           measured across the seam too, so an orb just over the edge
+           is a legal eat for a head just short of it. */
+        if (tdist2(snake.x, snake.y, orb.x, orb.y) > 260 * 260) return;
         this.orbs.delete(orb.id);
         snake.eaten++;
         this.broadcast({ t: 'orbGone', id: orb.id, by: id });
@@ -335,19 +352,14 @@ class Arena {
       this.thinkBot(s, dt);
       this.stepBot(s, dt);
       this.botEat(s);
-      /* Wall death: respawn fresh at the edge after a beat. */
-      if (s.x < WALL || s.x > WORLD - WALL || s.y < WALL || s.y > WORLD - WALL) {
-        const burst = this.burstOrbsFor(s);
-        this.snakes.delete(s.id);
-        this.broadcast({ t: 'death', id: s.id, name: s.name, bot: true });
-        if (burst.length) this.broadcast({ t: 'orbAdd', orbs: burst });
-        this.lastLeaveAt = this.now;   /* reuse the backfill delay */
-        continue;
-      }
+      /* No wall death — the reef loops. Bot heads/trails run unrolled
+         internally; the wire format stays canonical, so wrap on the
+         way out. */
       this.broadcast({
         t: 'state', id: s.id, name: s.name, skin: s.skin,
-        x: Math.round(s.x), y: Math.round(s.y), a: s.angle,
-        len: Math.round(s.len), score: s.score, zone: s.zone, boost: s.boost, pts: s.pts
+        x: Math.round(wrap(s.x)), y: Math.round(wrap(s.y)), a: s.angle,
+        len: Math.round(s.len), score: s.score, zone: s.zone, boost: s.boost,
+        pts: s.pts.map((p) => [Math.round(wrap(p[0])), Math.round(wrap(p[1]))])
       });
     }
     /* Ambient top-up (eats already spawn replacements; bursts recycle). */
@@ -363,24 +375,21 @@ class Arena {
       s.thinkT = 0.12 + Math.random() * 0.08;
       let best = null, bestD = 700 * 700;
       for (const o of this.orbs.values()) {
-        const dd = dist2(s.x, s.y, o.x, o.y);
+        const dd = tdist2(s.x, s.y, o.x, o.y);
         if (dd < bestD) { bestD = dd; best = o; }
       }
       s.food = best; s.lastFoodD = bestD;
     }
-    let desire;
-    if (s.food) desire = { x: s.food.x, y: s.food.y };
-    else {
+    /* Steer the short way around: food just across the seam is a
+       straight line through the edge, not a trip across the map.
+       There is no wall to avoid anymore — the reef loops. */
+    let want;
+    if (s.food) {
+      want = Math.atan2(tdelta(s.food.y, s.y), tdelta(s.food.x, s.x));
+    } else {
       s.wanderT -= dt;
       if (s.wanderT <= 0) { s.wanderT = 2 + Math.random() * 3; s.wanderA = Math.random() * Math.PI * 2; }
-      desire = { x: s.x + Math.cos(s.wanderA) * 300, y: s.y + Math.sin(s.wanderA) * 300 };
-    }
-    let want = Math.atan2(desire.y - s.y, desire.x - s.x);
-    /* Danger: reef wall ahead → steer for open water. */
-    const probeD = 90;
-    const px = s.x + Math.cos(s.angle) * probeD, py = s.y + Math.sin(s.angle) * probeD;
-    if (px < WALL + 60 || px > WORLD - WALL - 60 || py < WALL + 60 || py > WORLD - WALL - 60) {
-      want = Math.atan2(WORLD / 2 - s.y, WORLD / 2 - s.x);
+      want = s.wanderA;
     }
     s.targetAngle = want;
     s.boost = s.targetLen > 220 && s.food && s.lastFoodD > 380 * 380 && Math.random() < 0.3;
@@ -422,8 +431,8 @@ class Arena {
   botEat(s) {
     const rr = 26;
     for (const o of Array.from(this.orbs.values())) {
-      if (Math.abs(o.x - s.x) > rr + 8 || Math.abs(o.y - s.y) > rr + 8) continue;
-      if (dist2(s.x, s.y, o.x, o.y) < (rr + 8) * (rr + 8)) {
+      if (Math.abs(tdelta(o.x, s.x)) > rr + 8 || Math.abs(tdelta(o.y, s.y)) > rr + 8) continue;
+      if (tdist2(s.x, s.y, o.x, o.y) < (rr + 8) * (rr + 8)) {
         this.orbs.delete(o.id);
         s.targetLen += o.v; s.eaten++;
         this.broadcast({ t: 'orbGone', id: o.id, by: s.id });
@@ -434,4 +443,4 @@ class Arena {
   }
 }
 
-export { Arena, WORLD, WALL, ORB_TARGET, ORB_HARD_CAP, TARGET_POP, BACKFILL_MS, START_LEN, MAX_SPEED, MAX_GROWTH };
+export { Arena, WORLD, WALL, ORB_TARGET, ORB_HARD_CAP, TARGET_POP, BACKFILL_MS, START_LEN, MAX_SPEED, MAX_GROWTH, wrap, tdelta, tdist2 };
