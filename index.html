@@ -187,7 +187,8 @@
       <li>🫧 Eat <b>glowing plankton</b> to grow. Fallen snakes burst into a feast.</li>
       <li>🌑 Growth drags you deeper: <b>The Shallows → The Open Deep → The Abyss</b> — each zone is faster, darker, and meaner.</li>
       <li>👹 And in the Abyss, something enormous stirs: the <b>Jersey Devil</b>. Fell it — if you can — and feast on its hide.</li>
-      <li>💀 If your <b>head</b> hits another snake's body — or the reef wall — you're done. Trick rivals into hitting <b>yours</b>.</li>
+      <li>🌀 The reef <b>loops</b> — swim off one edge and you glide back in on the opposite side. There is no wall.</li>
+      <li>💀 If your <b>head</b> hits another snake's body, you're done. Trick rivals into hitting <b>yours</b>.</li>
     </ul>
     <button id="playBtn" class="bigbtn">▶ &nbsp;DIVE IN</button>
     <p class="bestline" id="menuMp">⚪ Solo — bots (connecting to the live reef…)</p>
@@ -229,7 +230,14 @@
 /* ---------------- Utils ---------------- */
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
 function lerp(a, b, t) { return a + (b - a) * t; }
-function dist2(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; }
+/* The reef LOOPS — there is no wall. Positions run unrolled locally
+   (a head can sit at x = 8,500), and wrapDelta/tdist2 measure the
+   short way around the torus so the seam at WORLD is invisible to
+   steering, eating, collisions and the camera. wrapV folds any
+   coordinate back into [0, WORLD) for the minimap and the wire. */
+function wrapDelta(d) { d = d % WORLD; if (d > WORLD / 2) d -= WORLD; if (d < -WORLD / 2) d += WORLD; return d; }
+function wrapV(v) { return ((v % WORLD) + WORLD) % WORLD; }
+function tdist2(ax, ay, bx, by) { var dx = wrapDelta(ax - bx), dy = wrapDelta(ay - by); return dx * dx + dy * dy; }
 function angDiff(a, b) { var d = (a - b) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
 function fmt(n) { return Math.floor(n).toLocaleString('en-US'); }
 /* Seeded RNG so the reef looks the same every visit. */
@@ -487,8 +495,8 @@ var AU = {
 try { AU.muted = localStorage.getItem('sea_snake_muted') === '1'; } catch (e) {}
 
 /* ================= WORLD ================= */
-var WORLD = 4200;              /* square arena, world units */
-var WALL = 26;                 /* reef wall thickness / kill inset */
+var WORLD = 4200;              /* looping (toroidal) reef, world units per side */
+var WALL = 26;                 /* legacy inset — only keeps scattered plankton off the seam line */
 var ORB_TARGET = 320;          /* ambient plankton cap */
 var ORB_HARD_CAP = 900;        /* incl. feast drops — oldest drops recycle */
 var AI_COUNT = 7;
@@ -666,10 +674,12 @@ Snake.prototype.step = function (dt) {
 };
 
 /* ================= AI BRAIN =================
-   Simple, readable steering: seek food, flee danger. Danger = the
-   reef wall or any other snake's body near a look-ahead probe.
-   Aggression scales a "cut-off" behaviour: aim ahead of a smaller
-   snake's head to wall it in. */
+   Simple, readable steering: seek food, flee danger. Danger = any
+   other snake's body near a look-ahead probe. (There is no wall to
+   flee — the reef loops, and all distances here are toroidal, so
+   food or a victim just across the seam reads as close, not as a
+   whole map away.) Aggression scales a "cut-off" behaviour: aim
+   ahead of a smaller snake's head to wall it in. */
 function aiThink(s, dt, world) {
   var b = s.brain;
   var h = s.head();
@@ -680,7 +690,7 @@ function aiThink(s, dt, world) {
     var best = null, bestD = 700 * 700;
     for (var i = 0; i < world.orbs.length; i++) {
       var o = world.orbs[i];
-      var dd = dist2(h.x, h.y, o.x, o.y);
+      var dd = tdist2(h.x, h.y, o.x, o.y);
       if (dd < bestD) { bestD = dd; best = o; }
     }
     b.food = best;
@@ -691,7 +701,7 @@ function aiThink(s, dt, world) {
       for (var j = 0; j < world.snakes.length; j++) {
         var other = world.snakes[j];
         if (other === s || other.dead) continue;
-        if (other.len < s.len * 0.92 && dist2(h.x, h.y, other.head().x, other.head().y) < 620 * 620) { b.victim = other; break; }
+        if (other.len < s.len * 0.92 && tdist2(h.x, h.y, other.head().x, other.head().y) < 620 * 620) { b.victim = other; break; }
       }
     }
   }
@@ -707,25 +717,22 @@ function aiThink(s, dt, world) {
     if (s.wanderT <= 0) { s.wanderT = 2 + Math.random() * 3; s.wanderA = Math.random() * Math.PI * 2; }
     desire = { x: h.x + Math.cos(s.wanderA) * 300, y: h.y + Math.sin(s.wanderA) * 300 };
   }
-  var want = Math.atan2(desire.y - h.y, desire.x - h.x);
-  /* --- danger avoidance overrides desire --- */
+  /* Steer the short way around the seam toward the desire point. */
+  var want = Math.atan2(wrapDelta(desire.y - h.y), wrapDelta(desire.x - h.x));
+  /* --- danger avoidance overrides desire (bodies only — no wall) --- */
   var avoid = null;
   var probeD = s.radius() * 3.4 + 26;
   var px = h.x + Math.cos(s.angle) * probeD;
   var py = h.y + Math.sin(s.angle) * probeD;
-  if (px < WALL + 60 || px > WORLD - WALL - 60 || py < WALL + 60 || py > WORLD - WALL - 60) {
-    avoid = Math.atan2(WORLD / 2 - h.y, WORLD / 2 - h.x);   /* head for open water */
-  } else {
-    outer:
-    for (var k = 0; k < world.snakes.length; k++) {
-      var sn = world.snakes[k];
-      if (sn === s || sn.dead) continue;
-      var pts = sn.points;
-      for (var m = 2; m < pts.length; m += 3) {
-        if (dist2(px, py, pts[m].x, pts[m].y) < (sn.radius() + 16) * (sn.radius() + 16)) {
-          avoid = Math.atan2(h.y - pts[m].y, h.x - pts[m].x);
-          break outer;
-        }
+  outer:
+  for (var k = 0; k < world.snakes.length; k++) {
+    var sn = world.snakes[k];
+    if (sn === s || sn.dead) continue;
+    var pts = sn.points;
+    for (var m = 2; m < pts.length; m += 3) {
+      if (tdist2(px, py, pts[m].x, pts[m].y) < (sn.radius() + 16) * (sn.radius() + 16)) {
+        avoid = Math.atan2(wrapDelta(h.y - pts[m].y), wrapDelta(h.x - pts[m].x));
+        break outer;
       }
     }
   }
@@ -758,7 +765,9 @@ var devilRef = null;              /* the living Jersey Devil (solo), or null */
 var devilT = 14;                  /* seconds until the Devil stirs in the Abyss */
 
 function makeOrb(x, y, value, hue, big) {
-  return { x: x, y: y, v: value, hue: hue, r: big ? 7.5 : 3.6 + Math.random() * 2.2, ph: Math.random() * Math.PI * 2, big: !!big };
+  /* Orbs live in canonical wrapped space even when they're dropped
+     from an unrolled snake trail (boost sheds, death feasts). */
+  return { x: wrapV(x), y: wrapV(y), v: value, hue: hue, r: big ? 7.5 : 3.6 + Math.random() * 2.2, ph: Math.random() * Math.PI * 2, big: !!big };
 }
 function scatterOrb(worldRef) {
   var hue = [168, 195, 320, 45, 120][Math.floor(Math.random() * 5)];
@@ -994,8 +1003,8 @@ function stepGame(dt) {
     var h = s.head(), rr = s.radius() + 7;
     for (var j = world.orbs.length - 1; j >= 0; j--) {
       var o = world.orbs[j];
-      if (Math.abs(o.x - h.x) > rr + o.r || Math.abs(o.y - h.y) > rr + o.r) continue;
-      if (dist2(h.x, h.y, o.x, o.y) < (rr + o.r) * (rr + o.r)) {
+      if (Math.abs(wrapDelta(o.x - h.x)) > rr + o.r || Math.abs(wrapDelta(o.y - h.y)) > rr + o.r) continue;
+      if (tdist2(h.x, h.y, o.x, o.y) < (rr + o.r) * (rr + o.r)) {
         s.targetLen += o.v;
         s.eaten++;
         world.orbs.splice(j, 1);
@@ -1009,13 +1018,9 @@ function stepGame(dt) {
   /* Top the plankton back up. (Solo only — the server owns the
      shared field in the live reef and broadcasts replacements.) */
   while (!MP.live && world.orbs.length < ORB_TARGET) world.orbs.push(scatterOrb(world));
-  /* Collisions: heads vs the reef wall. */
-  for (i = 0; i < world.snakes.length; i++) {
-    s = world.snakes[i];
-    if (s.dead) continue;
-    h = s.head();
-    if (h.x < WALL || h.x > WORLD - WALL || h.y < WALL || h.y > WORLD - WALL) killSnake(s, null);
-  }
+  /* No wall collisions — the reef loops. Heads swim off one edge and
+     back in on the other; positions simply run unrolled and every
+     check below measures distance the short way around. */
   /* Collisions: heads vs other bodies. Skip the neck points so a
      snake can't "hit" the body it is travelling alongside at spawn. */
   for (i = 0; i < world.snakes.length; i++) {
@@ -1028,8 +1033,8 @@ function stepGame(dt) {
       var br = b.radius() * 0.88;
       var pts = b.points;
       for (var m = 4; m < pts.length; m += 2) {
-        if (Math.abs(pts[m].x - ah.x) > br + 12 || Math.abs(pts[m].y - ah.y) > br + 12) continue;
-        if (dist2(ah.x, ah.y, pts[m].x, pts[m].y) < br * br) { killSnake(a, b); break; }
+        if (Math.abs(wrapDelta(pts[m].x - ah.x)) > br + 12 || Math.abs(wrapDelta(pts[m].y - ah.y)) > br + 12) continue;
+        if (tdist2(ah.x, ah.y, pts[m].x, pts[m].y) < br * br) { killSnake(a, b); break; }
       }
       if (a.dead) break;
     }
@@ -1044,8 +1049,8 @@ function stepGame(dt) {
       var rbr = rb.radius() * 0.88;
       for (var m2 = 4; m2 < rb.points.length; m2 += 2) {
         var rp = rb.points[m2];
-        if (Math.abs(rp.x - ph2.x) > rbr + 12 || Math.abs(rp.y - ph2.y) > rbr + 12) continue;
-        if (dist2(ph2.x, ph2.y, rp.x, rp.y) < rbr * rbr) { killSnake(player, null); break; }
+        if (Math.abs(wrapDelta(rp.x - ph2.x)) > rbr + 12 || Math.abs(wrapDelta(rp.y - ph2.y)) > rbr + 12) continue;
+        if (tdist2(ph2.x, ph2.y, rp.x, rp.y) < rbr * rbr) { killSnake(player, null); break; }
       }
       if (player.dead) break;
     }
@@ -1065,7 +1070,10 @@ function stepGame(dt) {
 }
 
 /* ================= RENDER ================= */
-function w2s(x, y) { return [(x - camX) * camZoom + viewW / 2, (y - camY) * camZoom + viewH / 2]; }
+/* World→screen measures the short way around the torus from the
+   camera, so anything straddling the seam draws continuously across
+   the screen edge — the loop reads as endless water, never a pop. */
+function w2s(x, y) { return [wrapDelta(x - camX) * camZoom + viewW / 2, wrapDelta(y - camY) * camZoom + viewH / 2]; }
 function render(now) {
   var t = now / 1000;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -1092,10 +1100,8 @@ function render(now) {
   ctx.restore();
   if (!world) { drawBubbles(); return; }
   var halfW = viewW / 2 / camZoom, halfH = viewH / 2 / camZoom;
-  var vx0 = camX - halfW - 90, vx1 = camX + halfW + 90, vy0 = camY - halfH - 90, vy1 = camY + halfH + 90;
-  drawReefWall(vx0, vy0, vx1, vy1);
-  drawDecor(t, vx0, vy0, vx1, vy1);
-  drawOrbs(t, vx0, vy0, vx1, vy1);
+  drawDecor(t, halfW, halfH);
+  drawOrbs(t, halfW, halfH);
   /* Snakes: rivals first, player last (on top). */
   var ordered = world.snakes.slice().sort(function (a, b) { return (a.isPlayer ? 1 : 0) - (b.isPlayer ? 1 : 0); });
   for (var i = 0; i < ordered.length; i++) if (!ordered[i].dead) drawSnake(ordered[i], t);
@@ -1122,53 +1128,11 @@ function render(now) {
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, viewW, viewH);
   if (state === 'playing' || state === 'over') drawMinimap();
-  /* Near-wall warning for the player. */
-  if (state === 'playing' && player && !player.dead) {
-    var ph = player.head();
-    var near = Math.min(ph.x - WALL, WORLD - WALL - ph.x, ph.y - WALL, WORLD - WALL - ph.y);
-    if (near < 130) {
-      ctx.strokeStyle = 'rgba(255,93,115,' + (0.35 + 0.3 * Math.sin(t * 6)) + ')';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(3, 3, viewW - 6, viewH - 6);
-    }
-  }
 }
-function drawReefWall(vx0, vy0, vx1, vy1) {
-  if (vx1 < 0 || vx0 > WORLD || vy1 < 0 || vy0 > WORLD) {
-    /* Wall off-screen: still tint the void beyond the arena edge. */
-  }
-  ctx.save();
-  /* The void outside the arena. */
-  ctx.fillStyle = rgba(palCur.void, 1);
-  var tl = w2s(0, 0), br = w2s(WORLD, WORLD);
-  if (tl[0] > 0) ctx.fillRect(0, 0, tl[0], viewH);
-  if (br[0] < viewW) ctx.fillRect(br[0], 0, viewW - br[0], viewH);
-  if (tl[1] > 0) ctx.fillRect(0, 0, viewW, tl[1]);
-  if (br[1] < viewH) ctx.fillRect(0, br[1], viewW, viewH - br[1]);
-  /* Rocky band. */
-  ctx.strokeStyle = rgba(palCur.rock, 1);
-  ctx.lineWidth = WALL * 2 * camZoom;
-  ctx.strokeRect(tl[0], tl[1], (WORLD) * camZoom, (WORLD) * camZoom);
-  ctx.strokeStyle = rgba(palCur.line, 0.5);
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(tl[0], tl[1], WORLD * camZoom, WORLD * camZoom);
-  /* Coral speckles along the band (deterministic). */
-  var rnd = mulberry(777);
-  ctx.fillStyle = rgba(palCur.speck, 0.5);
-  for (var i = 0; i < 130; i++) {
-    var side = i % 4, u = rnd() * WORLD;
-    var x = side === 0 ? u : side === 1 ? u : side === 2 ? 0 : WORLD;
-    var y = side === 0 ? 0 : side === 1 ? WORLD : u;
-    if (x < vx0 || x > vx1 || y < vy0 || y > vy1) continue;
-    var p = w2s(x, y);
-    ctx.beginPath(); ctx.arc(p[0], p[1], (2 + rnd() * 3.4) * camZoom, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.restore();
-}
-function drawDecor(t, vx0, vy0, vx1, vy1) {
+function drawDecor(t, halfW, halfH) {
   for (var i = 0; i < decor.length; i++) {
     var d = decor[i];
-    if (d.x < vx0 || d.x > vx1 || d.y < vy0 || d.y > vy1) continue;
+    if (Math.abs(wrapDelta(d.x - camX)) > halfW + 90 || Math.abs(wrapDelta(d.y - camY)) > halfH + 90) continue;
     var p = w2s(d.x, d.y), s = d.s * camZoom;
     ctx.save();
     ctx.translate(p[0], p[1]);
@@ -1203,12 +1167,12 @@ function drawDecor(t, vx0, vy0, vx1, vy1) {
     ctx.restore();
   }
 }
-function drawOrbs(t, vx0, vy0, vx1, vy1) {
+function drawOrbs(t, halfW, halfH) {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (var i = 0; i < world.orbs.length; i++) {
     var o = world.orbs[i];
-    if (o.x < vx0 || o.x > vx1 || o.y < vy0 || o.y > vy1) continue;
+    if (Math.abs(wrapDelta(o.x - camX)) > halfW + 90 || Math.abs(wrapDelta(o.y - camY)) > halfH + 90) continue;
     var p = w2s(o.x, o.y);
     var pulse = 1 + Math.sin(t * 2.6 + o.ph) * 0.18;
     var r = o.r * pulse * camZoom;
@@ -1337,10 +1301,10 @@ function drawMinimap() {
     if (s.dead) continue;
     var hp = s.head();
     ctx.fillStyle = s.skin.body;
-    ctx.beginPath(); ctx.arc(mx + hp.x * k, my + hp.y * k, s.isPlayer ? 3.4 : 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(mx + wrapV(hp.x) * k, my + wrapV(hp.y) * k, s.isPlayer ? 3.4 : 2.4, 0, Math.PI * 2); ctx.fill();
     if (s.isPlayer) {
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.beginPath(); ctx.arc(mx + hp.x * k, my + hp.y * k, 5.6, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(mx + wrapV(hp.x) * k, my + wrapV(hp.y) * k, 5.6, 0, Math.PI * 2); ctx.stroke();
     }
   }
   if (MP.live) {
@@ -1349,7 +1313,7 @@ function drawMinimap() {
       var rs = rl2[j];
       if (rs.dead || !rs.points.length) continue;
       ctx.fillStyle = rs.skin.body;
-      ctx.beginPath(); ctx.arc(mx + rs.points[0].x * k, my + rs.points[0].y * k, 2.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(mx + wrapV(rs.points[0].x) * k, my + wrapV(rs.points[0].y) * k, 2.4, 0, Math.PI * 2); ctx.fill();
     }
   }
   ctx.restore();
@@ -1647,7 +1611,7 @@ var MP = {
     var step = Math.max(2, Math.floor(player.points.length / 60));
     for (var i = 0; i < player.points.length && burst.length < 60; i += step) {
       var p = player.points[i];
-      burst.push({ x: Math.round(p.x), y: Math.round(p.y), v: 9 + Math.random() * 6, hue: 168, big: Math.random() < 0.12 });
+      burst.push({ x: Math.round(wrapV(p.x)), y: Math.round(wrapV(p.y)), v: 9 + Math.random() * 6, hue: 168, big: Math.random() < 0.12 });
     }
     this.send({ t: 'die', burst: burst });
   },
@@ -1670,8 +1634,12 @@ var MP = {
       if (r.points.length > r.ptsT.length) r.points.length = r.ptsT.length;
       for (var i = 0; i < r.points.length; i++) {
         var f = Math.min(1, dt * (i === 0 ? 16 : 9));
-        r.points[i].x += (r.ptsT[i].x - r.points[i].x) * f;
-        r.points[i].y += (r.ptsT[i].y - r.points[i].y) * f;
+        /* Glide the short way around the seam: a remote crossing an
+           edge steps a few units through it, never sweeps the whole
+           map. Points may drift unrolled — rendering and collision
+           are toroidal, so that's fine. */
+        r.points[i].x += wrapDelta(r.ptsT[i].x - r.points[i].x) * f;
+        r.points[i].y += wrapDelta(r.ptsT[i].y - r.points[i].y) * f;
       }
     }
     /* Stream our own state at ~12 Hz while alive in a live world. */
@@ -1682,10 +1650,10 @@ var MP = {
     var h = player.head();
     var pts = [];
     for (var k = 0; k < player.points.length && pts.length < 240; k += 2) {
-      pts.push(Math.round(player.points[k].x), Math.round(player.points[k].y));
+      pts.push(Math.round(wrapV(player.points[k].x)), Math.round(wrapV(player.points[k].y)));
     }
     this.send({
-      t: 'state', x: Math.round(h.x), y: Math.round(h.y), a: player.angle,
+      t: 'state', x: Math.round(wrapV(h.x)), y: Math.round(wrapV(h.y)), a: player.angle,
       len: Math.round(player.targetLen), score: player.score(), zone: zoneIdx,
       boost: player.boosting, pts: pts, skin: 'sensi'   /* the signature skin — the reef knows Rich's snake */
     });

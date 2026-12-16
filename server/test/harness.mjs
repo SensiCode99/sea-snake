@@ -6,7 +6,7 @@
    bot backfill after a leave, bot retirement when humans fill the
    room, and abuse guards (teleports, growth hacks, malformed JSON,
    message floods). Run: node test/harness.mjs  (or npm test) */
-import { Arena, TARGET_POP, BACKFILL_MS, START_LEN, ORB_HARD_CAP } from '../src/arena.js';
+import { Arena, TARGET_POP, BACKFILL_MS, START_LEN, ORB_HARD_CAP, WORLD, wrap, tdelta } from '../src/arena.js';
 
 let pass = 0, fail = 0;
 function ok(cond, label) {
@@ -167,6 +167,55 @@ E.clear();
 for (let i = 0; i < 5; i++) arena3.tick(now + 1000 + i * 100);
 const devilState = E.msgs('state').find((m) => m.skin === 'devil');
 ok(!!devilState && devilState.name === '👹 Jersey Devil', 'Devil bot state broadcasts carry name + devil skin');
+
+/* ---------- 10. Looping world: the reef wraps, nothing dies on an edge ---------- */
+console.log('\n[10] Looping (toroidal) world');
+ok(wrap(-30) === WORLD - 30 && wrap(WORLD + 25) === 25 && wrap(100) === 100, 'wrap() folds coordinates into [0, WORLD)');
+ok(tdelta(25, WORLD - 25) === 50 && tdelta(WORLD - 25, 25) === -50, 'tdelta() measures the short way across the seam');
+const arena4 = new Arena();
+const F = fakeClient(arena4, 'Fran');
+send(arena4, F, { t: 'join' }, now);
+const fS = arena4.snakes.get(F.id);
+/* Honest seam crossing: head sits 20u short of the east edge, then a
+   state lands 30u past it — 50u of real travel. The speed sanity must
+   read that as 50u (toroidal), not a 4,150u teleport to clamp. */
+fS.x = WORLD - 20; fS.y = 2100; fS.lastSeen = now;
+send(arena4, F, { t: 'state', x: 30, y: 2100, a: 0, len: START_LEN, score: 32, zone: 0, boost: false, pts: [30, 2100] }, now + 100);
+ok(fS.x === 30 && fS.y === 2100, 'human seam crossing accepted at face value (head now at x=' + fS.x + ', not clamped back)');
+ok(fS.alive === true, 'crossing the edge does not kill the human');
+/* Cross-seam eat: an orb just over the west edge is a legal claim for
+   a head just short of it (15u of toroidal distance, 4,170u raw). */
+fS.x = WORLD - 15; fS.y = 2100; fS.lastSeen = now + 200;
+const seamOrb = arena4.spawnOrb(15, 2100, 10, 168, false);
+const eatenBefore4 = fS.eaten;
+send(arena4, F, { t: 'eat', orb: seamOrb.id }, now + 200);
+ok(!arena4.orbs.has(seamOrb.id) && fS.eaten === eatenBefore4 + 1, 'eat claim across the seam succeeds');
+/* Bot steering: with the only food just across the east seam, a bot
+   just short of the edge must aim EAST (through the seam), not west
+   all the way around the map. */
+arena4.orbs.clear();
+const bot4 = Array.from(arena4.snakes.values()).find((s) => s.bot && !s.devil) || Array.from(arena4.snakes.values()).find((s) => s.bot);
+bot4.x = WORLD - 40; bot4.y = 2100; bot4.angle = Math.PI; bot4.thinkT = 0;
+arena4.spawnOrb(30, 2100, 10, 168, false);
+arena4.thinkBot(bot4, 0.1);
+let angD = (bot4.targetAngle - 0) % (Math.PI * 2);
+if (angD > Math.PI) angD -= Math.PI * 2;
+if (angD < -Math.PI) angD += Math.PI * 2;
+ok(Math.abs(angD) < 0.2, 'bot steers through the seam toward food (targetAngle ' + bot4.targetAngle.toFixed(2) + ' ≈ 0/east)');
+/* Bot swim-through: drive the bot east across the edge on the real
+   tick path. It must survive (no wall death), and its broadcast state
+   must be canonical — wrapped head, wrapped trail points. */
+bot4.x = WORLD - 25; bot4.y = 2100; bot4.angle = 0; bot4.targetAngle = 0; bot4.boost = false;
+F.clear();
+for (let i = 0; i < 12; i++) {
+  bot4.targetAngle = 0; bot4.angle = 0;   /* hold the course east; thinkBot may hunger-steer */
+  arena4.tick(now + 1000 + i * 100);
+}
+ok(arena4.snakes.has(bot4.id) && bot4.alive, 'bot swims through the edge and lives (no wall death)');
+ok(F.msgs('death').every((m) => m.id !== bot4.id), 'no death broadcast for the seam-crossing bot');
+const botWire = F.msgs('state').filter((m) => m.id === bot4.id).pop();
+ok(!!botWire && botWire.x >= 0 && botWire.x < 300, 'bot broadcast head is wrapped onto the far side (x=' + (botWire && botWire.x) + ')');
+ok(!!botWire && botWire.pts.every((p) => p[0] >= 0 && p[0] < WORLD && p[1] >= 0 && p[1] < WORLD), 'bot broadcast trail points are all canonical [0, WORLD)');
 
 console.log('\n==================================');
 console.log('ARENA HARNESS: ' + pass + ' passed, ' + fail + ' failed');

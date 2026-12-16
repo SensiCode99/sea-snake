@@ -85,6 +85,23 @@ console.log('\n[A] Solo fallback (WebSocket throws)');
   drive(300);
   ok(sandbox.state === 'playing' && !sandbox.player.dead, 'player alive after ~5s of solo play');
   ok(els.get('hudMp').textContent.indexOf('Solo') !== -1, 'HUD shows Solo status ("' + els.get('hudMp').textContent + '")');
+  /* Looping reef: park the player just short of the east edge,
+     heading east, with a plankton orb just across the seam. The run
+     must continue on the far side — no wall death — and the orb
+     across the seam must be edible. Isolated reef (player only),
+     same as the Devil mechanic below. Forward clock, per the note
+     there about drive() restarts. */
+  sandbox.world.snakes = [sandbox.player];
+  var wp = sandbox.player.points;
+  for (var wi = 0; wi < wp.length; wi++) { wp[wi].x = (sandbox.WORLD - 15) - wi * 4; wp[wi].y = 2100; }
+  sandbox.player.angle = 0; sandbox.player.targetAngle = 0;
+  var eatenBeforeWrap = sandbox.player.eaten;
+  sandbox.world.orbs.push(sandbox.makeOrb(25, 2100, 10, 168, false));
+  drive(40, 50000);
+  ok(sandbox.state === 'playing' && !sandbox.player.dead, 'player swims off the edge and lives (no wall death)');
+  var headNow = sandbox.player.head();
+  ok(headNow.x > sandbox.WORLD && sandbox.wrapV(headNow.x) < 200, 'head wrapped to the far side (unrolled ' + Math.round(headNow.x) + ' → canonical ' + Math.round(sandbox.wrapV(headNow.x)) + ')');
+  ok(sandbox.player.eaten > eatenBeforeWrap, 'orb across the seam was eaten (' + eatenBeforeWrap + ' → ' + sandbox.player.eaten + ')');
   /* The Jersey Devil: descend to the Abyss, stir it, fell it.
      Restart first if the unattended run already ended, and clear the
      reef to just the player — the mechanic is tested in isolation,
@@ -157,6 +174,13 @@ console.log('\n[B] LIVE mode against the real Arena core');
   ok(!!devilRemote && devilRemote.skin.body === '#a51226' && devilRemote.skin.name.indexOf('Jersey Devil') !== -1, 'the Jersey Devil swims the live reef as a dark-red remote');
   const aRemote = sandbox.MP.remotes[Object.keys(sandbox.MP.remotes)[0]];
   ok(aRemote && aRemote.points.length > 3, 'remote has an interpolated body trail (' + (aRemote ? aRemote.points.length : 0) + ' pts)');
+  /* Looping reef: a remote whose trail target jumps across the seam
+     must glide THROUGH the edge (points step the short way), never
+     sweep backwards across the whole map. */
+  aRemote.points = [{ x: sandbox.WORLD - 20, y: 2100 }];
+  aRemote.ptsT = [{ x: 20, y: 2100 }];
+  sandbox.MP.update(0.05);
+  ok(aRemote.points[0].x > sandbox.WORLD - 20, 'remote interpolation crosses the seam the short way (x=' + Math.round(aRemote.points[0].x) + ' and rising, not sweeping back)');
   ok(arena.snakes.get(ws.arenaId).pts.length > 0, 'our state (with body trail) is streaming to the server');
   ok(els.get('hudMp').textContent.indexOf('LIVE') !== -1, 'HUD shows LIVE status ("' + els.get('hudMp').textContent + '")');
   /* Eat: park the head on the NEAREST shared orb (the server's
