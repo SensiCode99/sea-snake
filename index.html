@@ -1417,7 +1417,7 @@ document.addEventListener('visibilitychange', function () { if (document.hidden 
      the original local bot game, completely unchanged.
    The fallback is seamless: if the socket drops mid-run, local bots
    swim in and the run continues solo. */
-var MP_SERVER = 'wss://sea-snake-live.YOUR-ACCOUNT.workers.dev/ws';   /* ← set to the deployed Worker URL (see server/DEPLOY.md) */
+var MP_SERVER = 'wss://sea-snake-live.sensimillhai.workers.dev/ws';   /* ← set to the deployed Worker URL (see server/DEPLOY.md) */
 function mpServerUrl() {
   try {
     var q = new URLSearchParams(window.location.search).get('server');
