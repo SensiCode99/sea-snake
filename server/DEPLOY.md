@@ -33,7 +33,7 @@ node test/client-smoke.mjs   # real client vs real Arena through a fake socket
    Find the subdomain in the Cloudflare dashboard → Workers & Pages →
    right-hand column ("Your subdomain").
 3. **Wrangler authenticated as that account** — either `wrangler login`
-   (browser OAuth on Rich's PC) or a `CLOUDFLARE_API_TOKEN` +
+   (browser OAuth) or a `CLOUDFLARE_API_TOKEN` +
    `CLOUDFLARE_ACCOUNT_ID` pair. Do not paste tokens into chat or
    commit them anywhere.
 
